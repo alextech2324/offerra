@@ -37,6 +37,7 @@ TXT;
         $this->assertSame('Vinci AI', $parsed['funnel']);
         $this->assertSame('vinci-ai.org', $parsed['domain']);
         $this->assertSame('IT', $parsed['country']);
+        $this->assertSame('IT', $parsed['ip_country']);
         $this->assertSame('5.91.126.157', $parsed['ip']);
         $this->assertSame('it', $parsed['language']);
         $this->assertSame('1g6fae0.1277.r71pg', $parsed['subid']);
@@ -52,5 +53,31 @@ TXT;
         $this->assertSame('Lucia', $parsed['first_name']);
         $this->assertSame('lucia.braschi@icloud.com', $parsed['email']);
         $this->assertSame('vinci-ai.org', $parsed['domain']);
+    }
+
+    public function test_uses_ip_country_when_offer_country_is_template_name(): void
+    {
+        $dump = <<<'TXT'
+Name: Marco Battilla
+Email: marco.battilla@gmail.com
+Phone: +393401590392
+Affiliate: EGO
+Funnel: Primeantia GPT
+Offer: Primeantia GPT
+Domain: primeantia-gpt.pro (https://primeantia-gpt.pro/)
+Country (offer): Bluegrove
+Country (IP): IT
+IP: 187.13.213.230
+Language: it
+SubID: e870513400e81c1096a98ff0
+TXT;
+
+        $parsed = (new TelegramLeadDumpParser)->parse($dump);
+
+        $this->assertSame('marco.battilla@gmail.com', $parsed['email']);
+        $this->assertSame('IT', $parsed['country']);
+        $this->assertSame('IT', $parsed['ip_country']);
+        $this->assertSame('primeantia-gpt.pro', $parsed['domain']);
+        $this->assertSame('it', $parsed['language']);
     }
 }

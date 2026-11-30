@@ -55,12 +55,40 @@ class TelegramLeadDumpParser
             'funnel' => $fields['funnel'] ?? ($fields['offer'] ?? ''),
             'offer' => $fields['offer'] ?? ($fields['funnel'] ?? ''),
             'domain' => $this->normalizeDomain($fields['domain'] ?? ''),
-            'country' => strtoupper($fields['country'] ?? ''),
-            'ip_country' => strtoupper($fields['ip_country'] ?? ''),
+            'country' => $this->resolveCrmCountry($fields['country'] ?? '', $fields['ip_country'] ?? ''),
+            'ip_country' => $this->normalizeIsoCountry($fields['ip_country'] ?? ''),
             'ip' => $fields['ip'] ?? '',
             'language' => strtolower($fields['language'] ?? ''),
             'subid' => $fields['subid'] ?? '',
         ];
+    }
+
+    /**
+     * CRM wants ISO-2. Telegram "Country (offer)" is often the template name
+     * (Bluegrove / Vespera), while the real GEO is "Country (IP)".
+     */
+    public function resolveCrmCountry(string $offerOrForm, string $ipCountry = ''): string
+    {
+        $fromForm = $this->normalizeIsoCountry($offerOrForm);
+        if ($fromForm !== '') {
+            return $fromForm;
+        }
+
+        return $this->normalizeIsoCountry($ipCountry);
+    }
+
+    public function normalizeIsoCountry(string $value): string
+    {
+        $value = strtoupper(trim($value));
+        if ($value === 'UK') {
+            $value = 'GB';
+        }
+
+        if (! preg_match('/^[A-Z]{2}$/', $value) || in_array($value, ['ML', 'XX'], true)) {
+            return '';
+        }
+
+        return $value;
     }
 
     public function normalizePhone(string $phone): string

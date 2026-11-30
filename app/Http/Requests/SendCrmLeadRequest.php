@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Support\TelegramLeadDumpParser;
 use Illuminate\Foundation\Http\FormRequest;
 
 class SendCrmLeadRequest extends FormRequest
@@ -9,6 +10,19 @@ class SendCrmLeadRequest extends FormRequest
     public function authorize(): bool
     {
         return $this->user() !== null;
+    }
+
+    protected function prepareForValidation(): void
+    {
+        $parser = app(TelegramLeadDumpParser::class);
+        $dump = $parser->parse((string) $this->input('dump', ''));
+        $country = trim((string) $this->input('country', ''));
+        $resolved = $parser->resolveCrmCountry($country, $dump['ip_country']);
+        if ($resolved === '') {
+            $resolved = $dump['country'];
+        }
+
+        $this->merge(['country' => $resolved]);
     }
 
     /**

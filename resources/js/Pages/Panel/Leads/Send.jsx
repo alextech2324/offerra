@@ -58,16 +58,34 @@ export default function SendLead() {
         setResult(null);
 
         try {
-            const { data } = await axios.post(route('leads.send'), {
-                dump,
-                ...fields,
-            });
+            const { data } = await axios.post(
+                route('leads.send'),
+                { dump, ...fields },
+                { headers: { Accept: 'application/json' } },
+            );
+            if (typeof data === 'string') {
+                setError('Панель повернула HTML замість відповіді CRM. Онови сторінку і спробуй ще раз.');
+                return;
+            }
             setResult(data);
             if (data?.ok === false && data?.message && !data?.crm) {
                 setError(data.message);
             }
         } catch (err) {
             const data = err.response?.data;
+            if (typeof data === 'string') {
+                setError(
+                    err.response?.status === 419
+                        ? 'Сесія протухла — онови сторінку.'
+                        : (err.message ?? 'Не вдалося відправити лід'),
+                );
+                return;
+            }
+            if (data?.errors) {
+                const first = Object.values(data.errors).flat()[0];
+                setError(first || data.message || 'Перевір поля ліда');
+                return;
+            }
             if (data && typeof data === 'object' && (data.crm || data.http || data.message)) {
                 if (data.crm || data.http) {
                     setResult(data);

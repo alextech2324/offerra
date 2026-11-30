@@ -74,12 +74,27 @@ export function parseTelegramLeadDump(raw) {
     fields.funnel = collected.funnel || collected.offer || '';
     fields.offer = collected.offer || collected.funnel || '';
     fields.domain = normalizeDomain(collected.domain || '');
-    fields.country = (collected.country || '').toUpperCase();
+    fields.country = resolveCrmCountry(collected.country || '', collected.ip_country || '');
     fields.ip = collected.ip || '';
     fields.language = (collected.language || '').toLowerCase();
     fields.subid = collected.subid || '';
 
     return fields;
+}
+
+export function normalizeIsoCountry(value) {
+    let code = String(value || '').trim().toUpperCase();
+    if (code === 'UK') {
+        code = 'GB';
+    }
+    if (!/^[A-Z]{2}$/.test(code) || code === 'ML' || code === 'XX') {
+        return '';
+    }
+    return code;
+}
+
+export function resolveCrmCountry(offerOrForm, ipCountry = '') {
+    return normalizeIsoCountry(offerOrForm) || normalizeIsoCountry(ipCountry);
 }
 
 export function normalizePhone(phone) {

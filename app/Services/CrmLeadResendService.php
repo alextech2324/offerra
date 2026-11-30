@@ -111,7 +111,13 @@ class CrmLeadResendService
             $overrides['affiliate'] = strtoupper($overrides['affiliate']);
         }
 
-        return array_merge($fromDump, $overrides);
+        $merged = array_merge($fromDump, $overrides);
+        $merged['country'] = $this->parser->resolveCrmCountry(
+            $merged['country'] ?? '',
+            $merged['ip_country'] ?? '',
+        );
+
+        return $merged;
     }
 
     /**
@@ -158,7 +164,13 @@ class CrmLeadResendService
             ? $parsed['affiliate']
             : strtoupper(trim((string) ($settings?->affiliate_tag ?? 'BRO')));
         $funnel = $parsed['funnel'] !== '' ? $parsed['funnel'] : $offer->brand;
-        $country = $parsed['country'] !== '' ? $parsed['country'] : strtoupper((string) $offer->geo);
+        $country = $this->parser->resolveCrmCountry(
+            $parsed['country'] ?? '',
+            $parsed['ip_country'] ?? '',
+        );
+        if ($country === '') {
+            $country = $this->parser->resolveCrmCountry((string) $offer->geo, '');
+        }
         $language = $parsed['language'] !== '' ? $parsed['language'] : strtolower((string) $offer->lang);
 
         $payload = [
@@ -170,10 +182,13 @@ class CrmLeadResendService
             'phone' => $parsed['phone'],
             'affiliate_id' => $affiliate !== '' ? $affiliate : 'BRO',
             'offer_id' => $funnel,
-            'country_code' => $country,
             'lead_language' => $language,
             'aff_sub2' => $funnel,
         ];
+
+        if ($country !== '') {
+            $payload['country_code'] = $country;
+        }
 
         if ($parsed['subid'] !== '') {
             $payload['aff_sub3'] = $parsed['subid'];
