@@ -68,6 +68,7 @@ class UserLogoutTest extends TestCase
         $this->insertSession('sess-reset', $user->id);
 
         $this->actingAs($admin)
+            ->withConfirmedPassword()
             ->from(route('users.index'))
             ->post(route('users.reset-password', $user))
             ->assertRedirect(route('users.index'));

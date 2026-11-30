@@ -378,7 +378,10 @@ class SettingsController extends Controller
     private function assignSecret(UserSetting $settings, string $field, ?string $value): void
     {
         $normalized = SecretValue::normalize((string) $value);
+        if ($normalized === '') {
+            return;
+        }
 
-        $settings->{$field} = $normalized === '' ? null : $normalized;
+        $settings->{$field} = $normalized;
     }
 }

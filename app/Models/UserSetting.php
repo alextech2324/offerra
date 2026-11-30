@@ -237,14 +237,7 @@ class UserSetting extends Model
      */
     public function toEditArray(): array
     {
-        return array_merge($this->toPanelArray(), [
-            'crm_api_key' => $this->crm_api_key ?? '',
-            'tg_bot_token' => $this->tg_bot_token ?? '',
-            'dynadot_api_key' => $this->dynadot_api_key ?? '',
-            'dynadot_api_secret' => $this->dynadot_api_secret ?? '',
-            'cloudflare_api_token' => $this->cloudflare_api_token ?? '',
-            'cloudflare_backup_api_token' => $this->cloudflare_backup_api_token ?? '',
-        ]);
+        return $this->toPanelArray();
     }
 
     /**

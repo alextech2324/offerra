@@ -83,20 +83,23 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     Route::middleware('admin')->group(function () {
         Route::get('/users', [UserController::class, 'index'])->name('users.index');
-        Route::post('/users', [UserController::class, 'store'])->name('users.store');
-        Route::post('/users/{user}/reset-password', [UserController::class, 'resetPassword'])
-            ->name('users.reset-password');
-        Route::patch('/users/{user}/email', [UserController::class, 'updateEmail'])
-            ->name('users.email.update');
         Route::post('/users/{user}/logout', [UserController::class, 'logout'])
             ->name('users.logout');
         Route::delete('/users/{user}/sessions/{session}', [UserController::class, 'destroySession'])
             ->where('session', '[A-Za-z0-9._-]+')
             ->name('users.sessions.destroy');
-        Route::patch('/users/{user}/access', [UserController::class, 'updateAccess'])
-            ->name('users.access.update');
-        Route::patch('/users/{user}/two-factor', [UserController::class, 'updateTwoFactor'])
-            ->name('users.two-factor.update');
+
+        Route::middleware('password.confirm')->group(function () {
+            Route::post('/users', [UserController::class, 'store'])->name('users.store');
+            Route::post('/users/{user}/reset-password', [UserController::class, 'resetPassword'])
+                ->name('users.reset-password');
+            Route::patch('/users/{user}/email', [UserController::class, 'updateEmail'])
+                ->name('users.email.update');
+            Route::patch('/users/{user}/access', [UserController::class, 'updateAccess'])
+                ->name('users.access.update');
+            Route::patch('/users/{user}/two-factor', [UserController::class, 'updateTwoFactor'])
+                ->name('users.two-factor.update');
+        });
 
         Route::get('/cloudflare-accounts', [CloudflareAccountController::class, 'index'])->name('cloudflare-accounts.index');
         Route::post('/cloudflare-accounts', [CloudflareAccountController::class, 'store'])->name('cloudflare-accounts.store');

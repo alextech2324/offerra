@@ -8,6 +8,7 @@ use App\Http\Requests\UpdateUserEmailRequest;
 use App\Http\Requests\UpdateUserTwoFactorRequest;
 use App\Models\User;
 use App\Models\UserSetting;
+use App\Services\SecurityAudit;
 use App\Support\UserAgentSummary;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Collection;
@@ -108,6 +109,10 @@ class UserController extends Controller
         $user->update([
             'two_factor_enabled' => $enabled,
         ]);
+        app(SecurityAudit::class)->record('admin_toggle_2fa', request(), request()->user(), [
+            'target_user_id' => $user->id,
+            'enabled' => $enabled,
+        ]);
 
         return redirect()
             ->route('users.index')
@@ -157,6 +162,10 @@ class UserController extends Controller
             'password' => $password,
         ]);
         $user->invalidatePanelSessions();
+        app(SecurityAudit::class)->record('admin_reset_password', request(), request()->user(), [
+            'target_user_id' => $user->id,
+            'target_email' => $user->email,
+        ]);
 
         return redirect()
             ->route('users.index')

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Auth;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\LoginRequest;
 use App\Services\LoginTwoFactorService;
+use App\Services\SecurityAudit;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -15,7 +16,10 @@ use Inertia\Response;
 
 class AuthenticatedSessionController extends Controller
 {
-    public function __construct(private readonly LoginTwoFactorService $twoFactor) {}
+    public function __construct(
+        private readonly LoginTwoFactorService $twoFactor,
+        private readonly SecurityAudit $audit,
+    ) {}
 
     /**
      * Display the login view.
@@ -40,6 +44,7 @@ class AuthenticatedSessionController extends Controller
         if (! $user->twoFactorEnabled()) {
             Auth::login($user, $remember);
             $request->session()->regenerate();
+            $this->audit->record('login_ok', $request, $user);
 
             return redirect()->intended(route('dashboard', absolute: false));
         }
@@ -66,6 +71,7 @@ class AuthenticatedSessionController extends Controller
 
         Auth::login($user, $remember);
         $request->session()->regenerate();
+        $this->audit->record('login_2fa_ok', $request, $user);
 
         return redirect()->intended(route('dashboard', absolute: false));
     }

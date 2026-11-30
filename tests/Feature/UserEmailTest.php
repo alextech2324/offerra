@@ -16,6 +16,7 @@ class UserEmailTest extends TestCase
         $user = User::factory()->create(['email' => 'volseo007@gmail.com']);
 
         $this->actingAs($admin)
+            ->withConfirmedPassword()
             ->from(route('users.index'))
             ->patch(route('users.email.update', $user), [
                 'email' => 'vol.new@example.com',
@@ -32,6 +33,7 @@ class UserEmailTest extends TestCase
         User::factory()->create(['email' => 'taken@example.com']);
 
         $this->actingAs($admin)
+            ->withConfirmedPassword()
             ->from(route('users.index'))
             ->patch(route('users.email.update', $user), [
                 'email' => 'taken@example.com',
@@ -48,6 +50,7 @@ class UserEmailTest extends TestCase
         $otherAdmin = User::factory()->admin()->create(['email' => 'other-admin@offerra.local']);
 
         $this->actingAs($admin)
+            ->withConfirmedPassword()
             ->from(route('users.index'))
             ->patch(route('users.email.update', $otherAdmin), [
                 'email' => 'new-admin@offerra.local',

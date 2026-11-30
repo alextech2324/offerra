@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Auth;
 
 use App\Models\User;
+use App\Services\SecurityAudit;
 use Illuminate\Auth\Events\Lockout;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -45,6 +46,9 @@ class LoginRequest extends FormRequest
 
         if (! Auth::validate($this->only('email', 'password'))) {
             RateLimiter::hit($this->throttleKey());
+            app(SecurityAudit::class)->record('login_failed', $this, null, [
+                'email' => $this->string('email')->toString(),
+            ]);
 
             throw ValidationException::withMessages([
                 'email' => trans('auth.failed'),

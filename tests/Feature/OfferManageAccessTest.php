@@ -153,6 +153,7 @@ class OfferManageAccessTest extends TestCase
         $user = User::factory()->create();
 
         $this->actingAs($admin)
+            ->withConfirmedPassword()
             ->patch(route('users.access.update', $user), [
                 'can_see_all_offers' => true,
                 'can_manage_all_offers' => true,
@@ -171,6 +172,7 @@ class OfferManageAccessTest extends TestCase
         $user = User::factory()->create();
 
         $this->actingAs($admin)
+            ->withConfirmedPassword()
             ->patch(route('users.access.update', $user), [
                 'can_see_all_offers' => false,
                 'can_manage_all_offers' => true,

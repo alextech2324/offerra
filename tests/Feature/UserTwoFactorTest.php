@@ -16,6 +16,7 @@ class UserTwoFactorTest extends TestCase
         $user = User::factory()->create(['two_factor_enabled' => true]);
 
         $this->actingAs($admin)
+            ->withConfirmedPassword()
             ->from(route('users.index'))
             ->patch(route('users.two-factor.update', $user), [
                 'two_factor_enabled' => false,
@@ -31,6 +32,7 @@ class UserTwoFactorTest extends TestCase
         $user = User::factory()->create(['two_factor_enabled' => false]);
 
         $this->actingAs($admin)
+            ->withConfirmedPassword()
             ->from(route('users.index'))
             ->patch(route('users.two-factor.update', $user), [
                 'two_factor_enabled' => true,
@@ -51,6 +53,7 @@ class UserTwoFactorTest extends TestCase
         ]);
 
         $this->actingAs($admin)
+            ->withConfirmedPassword()
             ->from(route('users.index'))
             ->patch(route('users.two-factor.update', $user), [
                 'two_factor_enabled' => true,

@@ -8,15 +8,15 @@ function formFromSettings(settings, userId = null) {
     return {
         user_id: userId ?? '',
         affiliate_tag: settings.affiliate_tag ?? 'BRO',
-        crm_api_key: settings.crm_api_key ?? '',
-        tg_bot_token: settings.tg_bot_token ?? '',
+        crm_api_key: '',
+        tg_bot_token: '',
         tg_chat_id: settings.tg_chat_id ?? '',
         tg_group_chat_id: settings.tg_group_chat_id ?? '',
-        dynadot_api_key: settings.dynadot_api_key ?? '',
-        dynadot_api_secret: settings.dynadot_api_secret ?? '',
+        dynadot_api_key: '',
+        dynadot_api_secret: '',
         dynadot_contact_id: settings.dynadot_contact_id ?? '',
         dynadot_account_name: settings.dynadot_account_name ?? '',
-        cloudflare_api_token: settings.cloudflare_api_token ?? '',
+        cloudflare_api_token: '',
         cloudflare_account_id: settings.cloudflare_account_id ?? '',
         cloudflare_default_proxied: settings.cloudflare_default_proxied ?? true,
         cloudflare_account_name: settings.cloudflare_account_name ?? '',
@@ -202,7 +202,7 @@ export default function SettingsIndex({ settings, settingsUser, users = [] }) {
                                 id="crm-key"
                                 value={data.crm_api_key}
                                 onChange={(e) => setData('crm_api_key', e.target.value)}
-                                placeholder="YourLeads API key"
+                                placeholder={settings.has_crm_api_key ? 'збережено — введи новий, щоб замінити' : 'YourLeads API key'}
                             />
                         </div>
                     </div>
@@ -216,7 +216,7 @@ export default function SettingsIndex({ settings, settingsUser, users = [] }) {
                             id="tg-token"
                             value={data.tg_bot_token}
                             onChange={(e) => setData('tg_bot_token', e.target.value)}
-                            placeholder="123456:ABC..."
+                            placeholder={settings.has_tg_bot_token ? 'збережено — введи новий, щоб замінити' : '123456:ABC...'}
                         />
                     </div>
                     <div className="field">
@@ -299,7 +299,7 @@ export default function SettingsIndex({ settings, settingsUser, users = [] }) {
                             id="dynadot-api-key"
                             value={data.dynadot_api_key}
                             onChange={(e) => setData('dynadot_api_key', e.target.value)}
-                            placeholder="Dynadot API key"
+                            placeholder={settings.has_dynadot_api_key ? 'збережено — введи новий, щоб замінити' : 'Dynadot API key'}
                         />
                     </div>
                     <div className="field">
@@ -375,7 +375,7 @@ export default function SettingsIndex({ settings, settingsUser, users = [] }) {
                             id="cf-token"
                             value={data.cloudflare_api_token}
                             onChange={(e) => setData('cloudflare_api_token', e.target.value)}
-                            placeholder="Cloudflare API token"
+                            placeholder={settings.has_cloudflare_api_token ? 'збережено — введи новий, щоб замінити' : 'Cloudflare API token'}
                         />
                     </div>
                     <div className="field">

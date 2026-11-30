@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\User;
+use App\Services\SecurityAudit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
@@ -47,6 +48,7 @@ class LoginTwoFactorService
         }
 
         $this->rememberChallenge($request, $user, $remember, $code);
+        app(SecurityAudit::class)->record('login_2fa_sent', $request, $user);
 
         return ['ok' => true];
     }
@@ -89,6 +91,7 @@ class LoginTwoFactorService
         $hash = (string) ($payload['hash'] ?? '');
         if ($hash === '' || strlen($code) !== 4 || ! Hash::check($code, $hash) || ! $this->payloadIsFresh($payload)) {
             RateLimiter::hit($throttleKey, self::TTL_SECONDS);
+            app(SecurityAudit::class)->record('login_2fa_fail', $request, User::query()->find($userId));
             throw ValidationException::withMessages([
                 'code' => 'Невірний або прострочений код.',
             ]);
