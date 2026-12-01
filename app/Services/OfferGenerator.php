@@ -482,6 +482,15 @@ class OfferGenerator
                     ] as $photo) {
                         $paths[] = 'assets/img/'.$photo;
                     }
+                } elseif ($template === 'syntra') {
+                    $paths[] = 'Thanks.php';
+                    $paths[] = 'assets/mesh.svg';
+                    foreach (['sora-400.woff2', 'sora-500.woff2', 'sora-600.woff2'] as $font) {
+                        $paths[] = 'assets/fonts/'.$font;
+                    }
+                    foreach (['avatar-a.jpg', 'avatar-b.jpg', 'avatar-c.jpg'] as $photo) {
+                        $paths[] = 'assets/img/'.$photo;
+                    }
                 } else {
                     foreach (['desk', 'scan', 'ledger', 'commute', 'signup', 'vault', 'session', 'skyline', 'atelier', 'street'] as $photo) {
                         $paths[] = 'assets/img/ft-'.$photo.'.jpg';

@@ -182,18 +182,19 @@ class TemplateCatalog
         return match ($templateId) {
             'default-pro' => 'Default Pro',
             'navora' => 'Navora',
+            'syntra' => 'Syntra',
             default => $templateId,
         };
     }
 
     /**
-     * Dictionary-i18n ML landers (Vespera, Fortis, Bluegrove): one tree, lang/*.php packs.
+     * Dictionary-i18n ML landers (Vespera, Fortis, Bluegrove, Syntra): one tree, lang/*.php packs.
      *
      * @return list<string>
      */
     public static function dictionaryMlIds(): array
     {
-        return ['vespera', 'fortis', 'bluegrove'];
+        return ['vespera', 'fortis', 'bluegrove', 'syntra'];
     }
 
     public static function isDictionaryMl(string $templateId): bool
@@ -379,7 +380,7 @@ class TemplateCatalog
         foreach (File::directories($this->templatesPath) as $directory) {
             $id = basename($directory);
 
-            if (str_starts_with($id, '.')) {
+            if (str_starts_with($id, '.') || ! File::isFile($directory.DIRECTORY_SEPARATOR.'index.php')) {
                 continue;
             }
 

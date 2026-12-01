@@ -5,7 +5,7 @@ import { useEffect, useMemo } from 'react';
 const MULTILANG_GEO = 'ML';
 
 function isMlOfferTemplate(templateId) {
-    return templateId === 'multilang' || templateId === 'vespera' || templateId === 'fortis' || templateId === 'bluegrove';
+    return templateId === 'multilang' || templateId === 'vespera' || templateId === 'fortis' || templateId === 'bluegrove' || templateId === 'syntra';
 }
 
 export default function OfferRestoreModal({

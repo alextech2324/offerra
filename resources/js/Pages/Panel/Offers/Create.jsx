@@ -48,7 +48,7 @@ function isOverflowHubTemplate(templateId) {
 }
 
 function isPinnedDictionaryMl(templateId) {
-    return templateId === 'vespera' || templateId === 'fortis' || templateId === 'bluegrove';
+    return templateId === 'vespera' || templateId === 'fortis' || templateId === 'bluegrove' || templateId === 'syntra';
 }
 
 function isMlOfferTemplate(templateId) {

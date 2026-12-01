@@ -15,7 +15,7 @@ class DictionaryMlI18nTest extends TestCase
 
     public function test_fortis_and_bluegrove_have_full_language_packs(): void
     {
-        foreach (['fortis', 'bluegrove'] as $template) {
+        foreach (['fortis', 'bluegrove', 'syntra'] as $template) {
             $en = $this->loadPack($template, 'en');
             $enKeys = $this->leafKeys($en);
 
