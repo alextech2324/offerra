@@ -471,6 +471,10 @@ button, input, select { font: inherit; color: inherit; }
   text-align: left;
 }
 
+.signup-card .signup-form > .btn {
+  margin-top: 12px;
+}
+
 .form-note {
   margin: 0;
   color: var(--muted);
@@ -1016,7 +1020,7 @@ a.glass-card:hover {
 .cta .signup-form .btn {
   width: 100%;
   height: 48px;
-  margin: 4px 0 0;
+  margin-top: 12px;
 }
 
 .signup-page {
