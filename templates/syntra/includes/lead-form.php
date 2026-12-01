@@ -21,7 +21,7 @@ $allowedCountries = function_exists('form_allowed_countries') ? form_allowed_cou
 $leadCookie = function_exists('site_slug') ? site_slug() . '_lead' : 'syntra_lead';
 $cookieDays = defined('FORM_LEAD_COOKIE_DAYS') ? (int) FORM_LEAD_COOKIE_DAYS : 30;
 ?>
-<div id="<?= e($wrapId) ?>">
+<div class="signup-card" id="<?= e($wrapId) ?>">
   <form id="<?= e($formId) ?>" class="js-lead-form signup-form" action="<?= e(public_url('integration/send.php')) ?>" method="post" novalidate
     data-ok="<?= e($h['form_ok']) ?>"
     data-err="<?= e($h['form_err']) ?>"

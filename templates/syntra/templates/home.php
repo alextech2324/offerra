@@ -33,9 +33,19 @@ $person = '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-wid
     <?php
       $formId = 'lead-form';
       $wrapId = 'lead-form-wrap';
-      $formHeading = '';
+      $formHeading = $h['form_title'] ?? '';
       require __DIR__ . '/../includes/lead-form.php';
     ?>
+  </div>
+
+  <div class="tape" aria-label="<?= e($langData['tape']['aria'] ?? 'Sample market quotes') ?>">
+    <?php foreach (array_slice(bg_quotes(), 0, 6) as $quote): ?>
+    <span>
+      <b><?= e($quote['pair']) ?></b>
+      <?= e($quote['price']) ?>
+      <i class="<?= !empty($quote['up']) ? 'up' : 'down' ?>"><?= e($quote['change']) ?></i>
+    </span>
+    <?php endforeach; ?>
   </div>
 
   <div class="feature-grid">
@@ -153,6 +163,7 @@ $person = '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-wid
       <p><?= e($item['a']) ?></p>
     </details>
     <?php endforeach; ?>
+    <p class="more-link"><a href="<?= e(lang_path($lang, 'faq')) ?>"><?= e($faq['more']) ?></a></p>
   </div>
 </section>
 

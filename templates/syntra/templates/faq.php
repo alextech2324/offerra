@@ -32,4 +32,14 @@ $groups = $faq['groups'] ?? [];
     <?php endif; ?>
   </div>
 </section>
+<section class="section flush">
+  <div class="wrap">
+    <div class="panel cta">
+      <p class="eyebrow"><?= e($langData['join']['eyebrow'] ?? '') ?></p>
+      <h2><?= e($langData['join']['title'] ?? '') ?></h2>
+      <p><?= e($langData['join']['lead'] ?? '') ?></p>
+      <a class="btn btn-primary btn-lg" href="<?= e(lang_path($lang, 'sign-up')) ?>"><?= e($langData['nav']['cta']) ?></a>
+    </div>
+  </div>
+</section>
 <?php require __DIR__ . '/../includes/footer.php'; ?>

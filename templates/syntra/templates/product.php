@@ -13,9 +13,14 @@ $person = '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-wid
     <article class="panel block grid-2">
       <div>
         <h2><?= e($p['parts_title']) ?></h2>
-        <?php foreach ($p['parts'] as $part): ?>
-        <p><strong><?= e($part['title']) ?>.</strong> <?= e($part['text']) ?></p>
-        <?php endforeach; ?>
+        <ul class="part-list">
+          <?php foreach ($p['parts'] as $part): ?>
+          <li>
+            <strong><?= e($part['title']) ?></strong>
+            <p><?= e($part['text']) ?></p>
+          </li>
+          <?php endforeach; ?>
+        </ul>
         <p>
           <a class="btn btn-primary" href="<?= e(lang_path($lang, 'sign-up')) ?>"><?= e($p['cta']) ?></a>
           <a class="btn btn-ghost" href="<?= e(lang_path($lang, 'offer')) ?>"><?= e($langData['nav']['offer']) ?></a>

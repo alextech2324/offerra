@@ -37,7 +37,18 @@ $rows = $langData['book'] ?? [];
         </tbody>
       </table>
     </div>
-    <p class="form-note" style="margin-top:18px"><?= e($o['min_label']) ?>: <?= e($o['min_value']) ?></p>
+    <p class="book-note"><?= e($o['min_label']) ?>: <?= e($o['min_value']) ?></p>
+    <div class="panel cta">
+      <p class="eyebrow"><?= e($langData['join']['eyebrow'] ?? '') ?></p>
+      <h2><?= e($langData['join']['title'] ?? '') ?></h2>
+      <p><?= e($langData['join']['lead'] ?? '') ?></p>
+      <?php
+        $formId = 'lead-form';
+        $wrapId = 'lead-form-wrap';
+        $formHeading = '';
+        require __DIR__ . '/../includes/lead-form.php';
+      ?>
+    </div>
   </div>
 </section>
 <?php require __DIR__ . '/../includes/footer.php'; ?>

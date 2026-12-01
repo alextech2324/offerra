@@ -23,9 +23,11 @@ $phoneCountry = strtolower($country);
 require __DIR__ . '/includes/header.php';
 ?>
 <section class="page-hero wrap">
-  <p class="eyebrow"><?= e($thanks['eyebrow'] ?? 'Thank you') ?></p>
-  <h1><?= e($thanks['heading'] ?? 'We received your request') ?></h1>
-  <p class="lede"><?= e($thanks['lead'] ?? 'Your request has been received. This form does not take a deposit.') ?></p>
-  <p><a class="btn btn-primary" href="<?= e(lang_path($lang, 'home')) ?>"><?= e($thanks['back'] ?? 'Back to home') ?></a></p>
+  <div class="panel thank-card">
+    <p class="eyebrow"><?= e($thanks['eyebrow'] ?? 'Thank you') ?></p>
+    <h1><?= e($thanks['heading'] ?? 'We received your request') ?></h1>
+    <p class="lede"><?= e($thanks['lead'] ?? 'Your request has been received. This form does not take a deposit.') ?></p>
+    <p><a class="btn btn-primary btn-lg" href="<?= e(lang_path($lang, 'home')) ?>"><?= e($thanks['back'] ?? 'Back to home') ?></a></p>
+  </div>
 </section>
 <?php require __DIR__ . '/includes/footer.php'; ?>
