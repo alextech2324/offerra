@@ -22,6 +22,7 @@ $logoMark = public_url('assets/icons/mark.svg');
   <link rel="alternate" hreflang="x-default" href="<?= e(abs_lang_url(DEFAULT_LANG, $page)) ?>">
   <link rel="icon" href="<?= e($logoMark) ?>" type="image/svg+xml">
   <meta name="theme-color" content="#07071a">
+  <meta property="og:site_name" content="<?= e(SITE_NAME) ?>">
   <meta property="og:title" content="<?= e($meta['title']) ?>">
   <meta property="og:description" content="<?= e($meta['description']) ?>">
   <meta property="og:image" content="<?= e(rtrim(base_url(), '/').$logoMark) ?>">

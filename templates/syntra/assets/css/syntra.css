@@ -1235,10 +1235,46 @@ form .btn { width: 100%; }
 .form-preloader { display: grid; place-items: center; padding: 0.5rem; }
 .form-note a { color: #e4defc; }
 
-.iti { width: 100%; max-width: 100%; }
-.iti__flag-container { z-index: 3; }
+.iti { width: 100%; max-width: 100%; position: relative; z-index: 6; }
+.iti__flag-container { z-index: 6; }
 .field .iti input { height: 48px; width: 100%; }
-.iti__selected-flag { border-radius: 14px 0 0 14px; }
+.iti__selected-flag { border-radius: 14px 0 0 14px; background: transparent !important; }
+
+.iti__country-list {
+  z-index: 40;
+  width: auto;
+  min-width: 240px;
+  max-width: min(calc(100vw - 32px), 320px);
+  margin-top: 6px;
+  padding: 6px 0;
+  overflow-x: hidden;
+  border-radius: 14px;
+  border: 1px solid rgba(186, 172, 255, 0.38);
+  background: #161428;
+  color: #f5f3ff;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.5);
+}
+
+.iti__country {
+  color: #f5f3ff;
+  padding: 8px 12px;
+}
+
+.iti__country-name,
+.iti__dial-code {
+  color: #f5f3ff !important;
+}
+
+.iti__dial-code { color: #b7b3cb !important; }
+
+.iti__country.iti__highlight,
+.iti__country:hover {
+  background: rgba(141, 123, 255, 0.22) !important;
+}
+
+.iti__divider {
+  border-bottom-color: rgba(186, 172, 255, 0.22);
+}
 
 .footer-mail { display: inline-block; margin-top: 12px; color: #e4defc; text-decoration: none; }
 .legal + .legal { border-top: 0; margin-top: 8px; padding-top: 0; }
