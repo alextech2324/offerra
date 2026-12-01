@@ -77,6 +77,9 @@ class SyntraTemplateTest extends TestCase
         $this->assertStringEndsWith(DIRECTORY_SEPARATOR.'syntra', $root);
         $this->assertNotNull($css);
         $this->assertFileExists($css);
+        $this->assertContains('syntra', $catalog->ids());
+        $this->assertContains('audax', $catalog->ids());
+        $this->assertContains('navora', $catalog->ids());
         $this->assertNotContains('tradify', $catalog->ids());
     }
 }

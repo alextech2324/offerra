@@ -366,6 +366,26 @@ class TemplateCatalog
             ->all();
     }
 
+    private function directoryLooksLikeTemplate(string $directory): bool
+    {
+        if (File::isFile($directory.DIRECTORY_SEPARATOR.'index.php')) {
+            return true;
+        }
+
+        $langsDir = $directory.DIRECTORY_SEPARATOR.'langs';
+        if (! File::isDirectory($langsDir)) {
+            return false;
+        }
+
+        foreach (File::directories($langsDir) as $langDir) {
+            if (File::isFile($langDir.DIRECTORY_SEPARATOR.'index.php')) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /**
      * @return list<string>
      */
@@ -380,7 +400,13 @@ class TemplateCatalog
         foreach (File::directories($this->templatesPath) as $directory) {
             $id = basename($directory);
 
-            if (str_starts_with($id, '.') || ! File::isFile($directory.DIRECTORY_SEPARATOR.'index.php')) {
+            if (str_starts_with($id, '.')) {
+                continue;
+            }
+
+            // Geo landers keep the entry at langs/{code}/index.php; dictionary-ML
+            // at the tree root. Skip HTML drafts (tradify) that have neither.
+            if (! $this->directoryLooksLikeTemplate($directory)) {
                 continue;
             }
 
