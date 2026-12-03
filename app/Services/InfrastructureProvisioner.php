@@ -444,6 +444,17 @@ class InfrastructureProvisioner
             } else {
                 $needsNs = ($meta['dynadot_ns'] ?? '') !== 'done'
                     || CloudflareZoneCutover::shouldRetrySetNs($liveNs, $nameservers);
+                // .online/.cfd: a second EPP set_ns while the registry is
+                // NXDOMAIN often flips the name into serverHold.
+                if ($needsNs
+                    && ($meta['dynadot_ns'] ?? '') === 'done'
+                    && $liveNs === []
+                    && DynadotClient::parkingDropsFromTld($domain)
+                ) {
+                    $needsNs = false;
+                    $meta['dns_error'] = CloudflareZoneCutover::nxdomainWaitError($meta)
+                        ?? 'Реєстр не публікує домен (NXDOMAIN). Часто server hold — API його не знімає.';
+                }
             }
 
             if ($needsNs) {
