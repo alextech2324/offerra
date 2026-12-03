@@ -84,6 +84,14 @@ class GoogleSearchConsoleClient
             try {
                 return $this->submitOfferOnAccount($account, $offer, $siteUrl, $sitemapUrl);
             } catch (RuntimeException $e) {
+                if (self::isInsufficientScopeError($e->getMessage())) {
+                    // Token connected without Search Console / siteverification.
+                    // Keep going — another connected account may have the scopes.
+                    $lastError = $e;
+
+                    continue;
+                }
+
                 if (GoogleOAuthService::isDeadTokenError($e->getMessage())) {
                     // New offers go to the primary. A dead primary must not
                     // silently fall through to a "перевірка" account — the UI
@@ -1115,6 +1123,15 @@ class GoogleSearchConsoleClient
 
         return str_contains($m, 'necessary verification token could not be found')
             || str_contains($m, 'verification token could not be found on your site');
+    }
+
+    public static function isInsufficientScopeError(string $message): bool
+    {
+        $m = strtolower($message);
+
+        return str_contains($m, 'insufficient authentication scopes')
+            || str_contains($m, 'insufficient permission')
+            || str_contains($m, 'insufficientpermissions');
     }
 
     public static function isAccountFullError(string $message): bool

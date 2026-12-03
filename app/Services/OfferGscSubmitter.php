@@ -226,6 +226,10 @@ class OfferGscSubmitter
             return GoogleSearchConsoleClient::ACCOUNT_FULL_MESSAGE;
         }
 
+        if (GoogleSearchConsoleClient::isInsufficientScopeError($message)) {
+            return 'Google без прав Search Console — перепідключіть акаунт у Settings (потрібні webmasters + siteverification).';
+        }
+
         return substr($message, 0, 400);
     }
 

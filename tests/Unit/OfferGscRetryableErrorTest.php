@@ -57,6 +57,18 @@ class OfferGscRetryableErrorTest extends TestCase
         ));
     }
 
+    public function test_insufficient_scopes_is_detected_and_not_retryable(): void
+    {
+        $message = 'Search Console sites.add failed (HTTP 403): { "error": { "code": 403, "message": "Request had insufficient authentication scopes.", "errors": [ { "message": "Insufficient Permission", "domain": "global", "reason": "insufficientPermissions" } ] } }';
+
+        $this->assertTrue(GoogleSearchConsoleClient::isInsufficientScopeError($message));
+        $this->assertFalse(OfferGscSubmitter::isRetryableError($message));
+        $this->assertSame(
+            'Google без прав Search Console — перепідключіть акаунт у Settings (потрібні webmasters + siteverification).',
+            OfferGscSubmitter::publicErrorLabel($message),
+        );
+    }
+
     public function test_site_capacity_quota_is_not_retryable_and_has_clear_label(): void
     {
         $message = 'Search Console sites.add failed (HTTP 403): {"error": {"code": 403, "message": "Cannot add any more sites to this Search Console account.", "errors": [{ "message": "Cannot add any more sites to this Search Console account.", "domain": "usageLimits", "reason": "quotaExceeded" }] }}';
