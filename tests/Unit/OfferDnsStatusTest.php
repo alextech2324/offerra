@@ -112,6 +112,38 @@ class OfferDnsStatusTest extends TestCase
         $this->assertSame('pending', $offer->dnsStatus());
     }
 
+    public function test_dns_status_is_hold_when_dynadot_whois_hold_not_dns_wait(): void
+    {
+        $offer = new Offer([
+            'provision_infrastructure' => true,
+            'infra_status' => 'ready',
+            'availability_status' => 'down',
+            'availability_error' => 'NXDOMAIN / no public DNS',
+            'registrar_hold' => true,
+            'registrar_unverified' => true,
+            'infra_meta' => [
+                'dns' => 'done',
+                'dns_via' => 'records',
+                'dynadot_ns' => 'done',
+            ],
+        ]);
+
+        $this->assertSame('hold', $offer->dnsStatus());
+        $this->assertSame('whois', $offer->registrarAlert());
+    }
+
+    public function test_registrar_alert_is_null_when_unverified_but_not_yet_held(): void
+    {
+        $offer = new Offer([
+            'registrar_hold' => false,
+            'registrar_unverified' => true,
+            'registrar_disabled' => false,
+        ]);
+
+        $this->assertNull($offer->registrarAlert());
+        $this->assertSame('na', $offer->dnsStatus());
+    }
+
     public function test_dns_status_is_skipped_without_dns_wait_options(): void
     {
         $offer = new Offer([

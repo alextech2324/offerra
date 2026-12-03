@@ -64,6 +64,10 @@ class Offer extends Model
         'availability_error',
         'availability_fail_streak',
         'cf_abuse_at',
+        'registrar_hold',
+        'registrar_unverified',
+        'registrar_disabled',
+        'registrar_checked_at',
     ];
 
     protected function casts(): array
@@ -78,6 +82,10 @@ class Offer extends Model
             'availability_checked_at' => 'datetime',
             'availability_fail_streak' => 'integer',
             'cf_abuse_at' => 'datetime',
+            'registrar_hold' => 'boolean',
+            'registrar_unverified' => 'boolean',
+            'registrar_disabled' => 'boolean',
+            'registrar_checked_at' => 'datetime',
             'provision_infrastructure' => 'boolean',
             'vitals_enabled' => 'boolean',
             'from_search_team' => 'boolean',
@@ -153,11 +161,36 @@ class Offer extends Model
     }
 
     /**
+     * Panel hint for Dynadot hold / WHOIS verification.
+     * whois | hold | disabled | null (unverified-but-still-live is banner-only)
+     */
+    public function registrarAlert(): ?string
+    {
+        if ($this->registrar_disabled) {
+            return 'disabled';
+        }
+
+        if ($this->registrar_hold && $this->registrar_unverified) {
+            return 'whois';
+        }
+
+        if ($this->registrar_hold) {
+            return 'hold';
+        }
+
+        return null;
+    }
+
+    /**
      * DNS propagation state for the offers table.
-     * na | skipped | waiting | pending | ready
+     * na | skipped | waiting | pending | ready | hold
      */
     public function dnsStatus(): string
     {
+        if ($this->registrar_hold || $this->registrar_disabled) {
+            return 'hold';
+        }
+
         $meta = is_array($this->infra_meta) ? $this->infra_meta : [];
         $dns = $meta['dns'] ?? null;
 
@@ -264,6 +297,9 @@ class Offer extends Model
             'infra_error' => $this->infra_status === 'failed' ? $this->infra_error : null,
             'dns_status' => $this->dnsStatus(),
             'dns_error' => is_array($this->infra_meta) ? ($this->infra_meta['dns_error'] ?? null) : null,
+            'registrar_alert' => $this->registrarAlert(),
+            'registrar_hold' => (bool) $this->registrar_hold,
+            'registrar_unverified' => (bool) $this->registrar_unverified,
             'gsc_status' => is_array($this->infra_meta)
                 ? (string) (($this->infra_meta['gsc']['status'] ?? '') ?: '')
                 : '',

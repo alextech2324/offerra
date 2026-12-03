@@ -198,6 +198,42 @@ class DynadotClient
     }
 
     /**
+     * @return list<array{domain: string, hold: bool, unverified: bool, disabled: bool, status: string}>
+     */
+    public function listDomains(UserSetting $settings): array
+    {
+        $apiKey = $this->requireApiKey($settings);
+        $payload = $this->requestJson($settings, [
+            'key' => $apiKey,
+            'command' => 'list_domain',
+        ], 60);
+
+        return $this->parseListDomainResult($payload, (bool) $settings->dynadot_sandbox);
+    }
+
+    /**
+     * @return array{domain: string, hold: bool, unverified: bool, disabled: bool, status: string}
+     */
+    public function domainInfo(UserSetting $settings, string $domain): array
+    {
+        $apiKey = $this->requireApiKey($settings);
+        $domain = DomainName::normalize($domain);
+        $payload = $this->apiGet($settings, $apiKey, [
+            'command' => 'domain_info',
+            'domain' => $domain,
+        ]);
+
+        $wrap = $payload['DomainInfoResponse'] ?? $payload;
+        $this->throwOnRegistrarLookupError($wrap, (bool) $settings->dynadot_sandbox);
+        $info = $wrap['DomainInfo'] ?? null;
+        if (! is_array($info)) {
+            throw new RuntimeException('Dynadot не повернув дані домену '.$domain);
+        }
+
+        return $this->mapRegistrarRow($info);
+    }
+
+    /**
      * @return array{
      *     ok: bool,
      *     domain: string,
@@ -1256,6 +1292,73 @@ class DynadotClient
         }
 
         return $this->mapSearchRow($domain, $row);
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     * @return list<array{domain: string, hold: bool, unverified: bool, disabled: bool, status: string}>
+     */
+    private function parseListDomainResult(array $payload, bool $sandbox): array
+    {
+        $wrap = $payload['ListDomainInfoResponse'] ?? $payload;
+        $this->throwOnRegistrarLookupError($wrap, $sandbox);
+
+        $domains = $wrap['MainDomains'] ?? $wrap['DomainInfoList']['DomainInfo'] ?? [];
+        if (isset($domains['Name']) && is_array($domains)) {
+            $domains = [$domains];
+        }
+
+        $out = [];
+        foreach ((array) $domains as $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+            $mapped = $this->mapRegistrarRow($row);
+            if ($mapped['domain'] !== '') {
+                $out[] = $mapped;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param  array<string, mixed>  $wrap
+     */
+    private function throwOnRegistrarLookupError(array $wrap, bool $sandbox): void
+    {
+        $status = strtolower((string) ($wrap['Status'] ?? ''));
+        $code = (string) ($wrap['ResponseCode'] ?? '0');
+        if ($status !== 'error' && ($code === '' || $code === '0')) {
+            return;
+        }
+
+        throw new RuntimeException($this->humanizeApiError(
+            (string) ($wrap['Error'] ?? $wrap['StatusMessage'] ?? 'Dynadot error'),
+            $sandbox,
+        ));
+    }
+
+    /**
+     * @param  array<string, mixed>  $row
+     * @return array{domain: string, hold: bool, unverified: bool, disabled: bool, status: string}
+     */
+    private function mapRegistrarRow(array $row): array
+    {
+        $domain = DomainName::normalize((string) ($row['Name'] ?? $row['domain'] ?? ''));
+
+        return [
+            'domain' => $domain,
+            'hold' => $this->isYesFlag($row['Hold'] ?? null),
+            'unverified' => $this->isYesFlag($row['RegistrantUnverified'] ?? null),
+            'disabled' => $this->isYesFlag($row['Disabled'] ?? null),
+            'status' => strtolower(trim((string) ($row['Status'] ?? ''))),
+        ];
+    }
+
+    private function isYesFlag(mixed $value): bool
+    {
+        return strtolower(trim((string) $value)) === 'yes';
     }
 
     /**

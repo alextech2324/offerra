@@ -46,7 +46,7 @@ class RecheckInfrastructureDnsJob implements ShouldBeUnique, ShouldQueue
             return;
         }
 
-        if (in_array($offer->dnsStatus(), ['ready', 'skipped', 'na'], true)) {
+        if (in_array($offer->dnsStatus(), ['ready', 'skipped', 'na', 'hold'], true)) {
             return;
         }
 

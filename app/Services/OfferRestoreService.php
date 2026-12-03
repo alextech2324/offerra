@@ -87,6 +87,10 @@ class OfferRestoreService
             'availability_error' => null,
             'availability_checked_at' => null,
             'availability_fail_streak' => 0,
+            'registrar_hold' => false,
+            'registrar_unverified' => false,
+            'registrar_disabled' => false,
+            'registrar_checked_at' => null,
             'submitted_for_indexing' => false,
             // Start a new 14-day brand shield immediately, same as adding a domain.
             // Inspect still waits: it requires submitted_for_indexing.

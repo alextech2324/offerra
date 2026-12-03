@@ -49,6 +49,11 @@ return Application::configure(basePath: dirname(__DIR__))
             ->everyFifteenMinutes()
             ->withoutOverlapping(14);
 
+        // Dynadot clientHold / WHOIS unverified — so the list does not say «Очікується DNS».
+        $schedule->command('dynadot:sync-registrar-status')
+            ->hourly()
+            ->withoutOverlapping(20);
+
         // Incoming CF Trust and Safety reports. Isolated artisan — not deploy/gsc/dns/purge queues.
         $schedule->command('cloudflare:poll-abuse')
             ->everyThreeMinutes()

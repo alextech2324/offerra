@@ -11,6 +11,7 @@ use App\Jobs\RebindOfferDnsJob;
 use App\Jobs\RecheckInfrastructureDnsJob;
 use App\Jobs\ScanDownOffersJob;
 use App\Jobs\SubmitOfferToGscJob;
+use App\Jobs\SyncOfferRegistrarStatusJob;
 use App\Models\Offer;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -34,6 +35,8 @@ class BackgroundJobQueueTest extends TestCase
         $this->assertSame('gsc', (new ScanDownOffersJob)->queue);
         $this->assertSame('deploy', (new DeployOfferJob(1))->queue);
         $this->assertSame('dns', (new RecheckInfrastructureDnsJob(1))->queue);
+        $this->assertSame('dns', (new SyncOfferRegistrarStatusJob(1))->queue);
+        $this->assertSame('registrar-status:1', (new SyncOfferRegistrarStatusJob(1))->uniqueId());
         $this->assertSame('dns', (new RebindOfferDnsJob(1, '10.0.0.1'))->queue);
         $this->assertSame('purge', (new PurgeOfferFromOriginJob(1, '10.0.0.1'))->queue);
     }

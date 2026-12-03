@@ -73,6 +73,7 @@ class OfferController extends Controller
             ],
             'createdCounts' => $this->createdCounts($baseQuery, $today),
             'downCount' => $this->downOffersQuery($user)->count(),
+            'whoisBanner' => $this->whoisBanner($user),
             'abuseCount' => $user->isAdmin()
                 ? $this->abuseOffersQuery()->count()
                 : 0,
@@ -274,6 +275,38 @@ class OfferController extends Controller
     }
 
     /**
+     * @return array{holdCount: int, accounts: list<string>}
+     */
+    private function whoisBanner(User $user): array
+    {
+        $query = Offer::query()->whereNotIn('status', ['archived', 'archiving', 'purging', 'teardown_failed']);
+        $this->applyOfferVisibility($query, $user);
+
+        $holdCount = (clone $query)
+            ->where('registrar_hold', true)
+            ->where('registrar_unverified', true)
+            ->count();
+
+        $accounts = (clone $query)
+            ->where('registrar_unverified', true)
+            ->whereNotNull('dynadot_account_name')
+            ->where('dynadot_account_name', '!=', '')
+            ->distinct()
+            ->orderBy('dynadot_account_name')
+            ->pluck('dynadot_account_name')
+            ->values()
+            ->all();
+
+        return [
+            'holdCount' => $holdCount,
+            'accounts' => array_values(array_filter(array_map(
+                static fn ($name) => trim((string) $name),
+                $accounts,
+            ))),
+        ];
+    }
+
+    /**
      * @param  array<string, mixed>  $filters
      */
     private function applyOfferFilters(Builder $query, array $filters, Carbon $today, string $dateColumn = 'created_at'): void
@@ -324,6 +357,8 @@ class OfferController extends Controller
             $query->where('availability_status', 'ok')->whereNull('cf_abuse_at');
         } elseif (($filters['availability'] ?? '') === 'down') {
             $query->where('availability_status', 'down')->whereNull('cf_abuse_at');
+        } elseif (($filters['availability'] ?? '') === 'whois') {
+            $query->where('registrar_hold', true)->where('registrar_unverified', true);
         } elseif (($filters['availability'] ?? '') === 'abuse') {
             $query->whereNotNull('cf_abuse_at');
         } elseif (($filters['availability'] ?? '') === 'unchecked') {

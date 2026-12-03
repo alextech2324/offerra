@@ -21,7 +21,18 @@ class RecheckInfrastructureDns extends Command
             ->where('provision_infrastructure', true)
             ->where('infra_status', 'ready')
             ->orderBy('id')
-            ->get(['id', 'domain', 'status', 'availability_status', 'provision_infrastructure', 'infra_status', 'infra_meta']);
+            ->get([
+                'id',
+                'domain',
+                'status',
+                'availability_status',
+                'provision_infrastructure',
+                'infra_status',
+                'infra_meta',
+                'registrar_hold',
+                'registrar_unverified',
+                'registrar_disabled',
+            ]);
 
         $this->settlePubliclyReadyRegistrarNs($offers);
         $this->settleLiveDeployedOffers($offers);

@@ -295,7 +295,47 @@ function gscSettingsHref(offer) {
         : route('settings.index');
 }
 
+function registrarHint(offer) {
+    switch (offer.registrar_alert) {
+        case 'whois':
+            return 'Підтверди контакт у Dynadot';
+        case 'hold':
+            return 'Hold у Dynadot';
+        case 'disabled':
+            return 'Вимкнено в Dynadot';
+        default:
+            return null;
+    }
+}
+
+function registrarHintTitle(offer) {
+    if (offer.registrar_alert === 'whois') {
+        return 'Домен на clientHold через непідтверджений WHOIS. У кабінеті Dynadot: My Domains → Contact Records → gTLD Verification.';
+    }
+    if (offer.registrar_alert === 'disabled') {
+        return 'Домен вимкнено в Dynadot. Це не очікування DNS.';
+    }
+    if (offer.registrar_alert === 'hold') {
+        return 'Домен на hold у Dynadot. Це не очікування DNS.';
+    }
+
+    return undefined;
+}
+
 function dnsBadge(offer) {
+    if (offer.dns_status === 'hold') {
+        const whois = offer.registrar_alert === 'whois';
+
+        return (
+            <span
+                className="dns-status dns-status--hold"
+                title={registrarHintTitle(offer)}
+            >
+                {whois ? 'Підтверди Dynadot' : 'Hold Dynadot'}
+            </span>
+        );
+    }
+
     switch (offer.dns_status) {
         case 'ready':
             return (
@@ -538,6 +578,12 @@ function buildActiveFilterChips(filters, users) {
             label: '● Red (down)',
             clear: { availability: '' },
         });
+    } else if (filters.availability === 'whois') {
+        chips.push({
+            id: 'availability',
+            label: 'Підтверди Dynadot',
+            clear: { availability: '' },
+        });
     } else if (filters.availability === 'abuse') {
         chips.push({
             id: 'availability',
@@ -622,6 +668,7 @@ export default function OffersIndex({
     spareCloudflareAccounts = [],
     originServers = [],
     downCount = 0,
+    whoisBanner = { holdCount: 0, accounts: [] },
     abuseCount = 0,
     deployedCount = 0,
 }) {
@@ -1522,6 +1569,43 @@ export default function OffersIndex({
                 </div>
             )}
 
+            {(whoisBanner?.holdCount > 0 || (whoisBanner?.accounts?.length ?? 0) > 0) && (
+                <div className="whois-banner" role="status">
+                    <div className="whois-banner__text">
+                        {whoisBanner.holdCount > 0 ? (
+                            <>
+                                <strong>{whoisBanner.holdCount}</strong>
+                                {' '}
+                                оферів на hold — треба підтвердити контакт у кабінеті Dynadot
+                                {' '}
+                                (My Domains → Contact Records → gTLD Verification)
+                                {whoisBanner.accounts?.length
+                                    ? `. Акаунт: ${whoisBanner.accounts.join(', ')}`
+                                    : ''}
+                                .
+                            </>
+                        ) : (
+                            <>
+                                Контакт Dynadot
+                                {' '}
+                                <strong>{(whoisBanner.accounts ?? []).join(', ')}</strong>
+                                {' '}
+                                не підтверджений. Підтвердіть WHOIS у кабінеті, інакше домени сядуть на hold.
+                            </>
+                        )}
+                    </div>
+                    {whoisBanner.holdCount > 0 && (
+                        <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={() => reloadOffers({ availability: 'whois' })}
+                        >
+                            Показати
+                        </button>
+                    )}
+                </div>
+            )}
+
             {downCount > 0 && (
                 <div className="down-scan-banner" role="status">
                     <div className="down-scan-banner__text">
@@ -1778,6 +1862,7 @@ export default function OffersIndex({
                     <option value="">● Status</option>
                     <option value="ok">● Green</option>
                     <option value="down">● Red</option>
+                    <option value="whois">Підтверди Dynadot</option>
                     <option value="abuse">● Orange</option>
                     <option value="unchecked">● Gray</option>
                 </select>
@@ -2095,39 +2180,51 @@ export default function OffersIndex({
                                                     busy: checkingAvailabilityId === offer.id,
                                                     onClick: canManageOffer(offer) ? checkAvailability : undefined,
                                                 })}
-                                                <a
-                                                    href={`https://${offer.domain}`}
-                                                    target="_blank"
-                                                    rel="noreferrer"
-                                                >
-                                                    {offer.domain}
-                                                </a>
-                                                <button
-                                                    type="button"
-                                                    className={`domain-copy${copiedDomainId === offer.id ? ' is-copied' : ''}`}
-                                                    onClick={() => copyDomainUrl(offer)}
-                                                    title={`Копіювати https://${offer.domain}`}
-                                                    aria-label={`Копіювати https://${offer.domain}`}
-                                                >
-                                                    {copiedDomainId === offer.id ? (
-                                                        <span aria-hidden="true">✓</span>
-                                                    ) : (
-                                                        <svg
-                                                            aria-hidden="true"
-                                                            viewBox="0 0 24 24"
-                                                            width="14"
-                                                            height="14"
-                                                            fill="none"
-                                                            stroke="currentColor"
-                                                            strokeWidth="2"
-                                                            strokeLinecap="round"
-                                                            strokeLinejoin="round"
+                                                <div className="domain-cell__body">
+                                                    {registrarHint(offer) && (
+                                                        <span
+                                                            className="domain-registrar-hint"
+                                                            title={registrarHintTitle(offer)}
                                                         >
-                                                            <rect x="9" y="9" width="13" height="13" rx="2" />
-                                                            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-                                                        </svg>
+                                                            {registrarHint(offer)}
+                                                        </span>
                                                     )}
-                                                </button>
+                                                    <div className="domain-cell__name-row">
+                                                        <a
+                                                            href={`https://${offer.domain}`}
+                                                            target="_blank"
+                                                            rel="noreferrer"
+                                                        >
+                                                            {offer.domain}
+                                                        </a>
+                                                        <button
+                                                            type="button"
+                                                            className={`domain-copy${copiedDomainId === offer.id ? ' is-copied' : ''}`}
+                                                            onClick={() => copyDomainUrl(offer)}
+                                                            title={`Копіювати https://${offer.domain}`}
+                                                            aria-label={`Копіювати https://${offer.domain}`}
+                                                        >
+                                                            {copiedDomainId === offer.id ? (
+                                                                <span aria-hidden="true">✓</span>
+                                                            ) : (
+                                                                <svg
+                                                                    aria-hidden="true"
+                                                                    viewBox="0 0 24 24"
+                                                                    width="14"
+                                                                    height="14"
+                                                                    fill="none"
+                                                                    stroke="currentColor"
+                                                                    strokeWidth="2"
+                                                                    strokeLinecap="round"
+                                                                    strokeLinejoin="round"
+                                                                >
+                                                                    <rect x="9" y="9" width="13" height="13" rx="2" />
+                                                                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                                                                </svg>
+                                                            )}
+                                                        </button>
+                                                    </div>
+                                                </div>
                                             </div>
                                         </td>
                                     )}
@@ -2293,17 +2390,29 @@ export default function OffersIndex({
                                         busy: checkingAvailabilityId === offer.id,
                                         onClick: canManageOffer(offer) ? checkAvailability : undefined,
                                     })}
-                                    <a href={`https://${offer.domain}`} target="_blank" rel="noreferrer">
-                                        {offer.domain}
-                                    </a>
-                                    <button
-                                        type="button"
-                                        className={`domain-copy${copiedDomainId === offer.id ? ' is-copied' : ''}`}
-                                        onClick={() => copyDomainUrl(offer)}
-                                        aria-label={`Копіювати https://${offer.domain}`}
-                                    >
-                                        {copiedDomainId === offer.id ? '✓' : '⧉'}
-                                    </button>
+                                    <div className="domain-cell__body">
+                                        {registrarHint(offer) && (
+                                            <span
+                                                className="domain-registrar-hint"
+                                                title={registrarHintTitle(offer)}
+                                            >
+                                                {registrarHint(offer)}
+                                            </span>
+                                        )}
+                                        <div className="domain-cell__name-row">
+                                            <a href={`https://${offer.domain}`} target="_blank" rel="noreferrer">
+                                                {offer.domain}
+                                            </a>
+                                            <button
+                                                type="button"
+                                                className={`domain-copy${copiedDomainId === offer.id ? ' is-copied' : ''}`}
+                                                onClick={() => copyDomainUrl(offer)}
+                                                aria-label={`Копіювати https://${offer.domain}`}
+                                            >
+                                                {copiedDomainId === offer.id ? '✓' : '⧉'}
+                                            </button>
+                                        </div>
+                                    </div>
                                 </div>
                             </div>
                             <div className="offer-mobile-card__badges">

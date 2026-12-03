@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Jobs\SyncOfferRegistrarStatusJob;
 use App\Models\Offer;
 use App\Support\InfrastructureDnsReadiness;
 use App\Support\PublicDnsLookup;
@@ -228,6 +229,15 @@ class OfferAvailabilityProbe
             'availability_error' => $error !== null ? substr($error, 0, 400) : null,
             'availability_fail_streak' => min($streak, 255),
         ])->save();
+
+        if ($nextStatus === 'down'
+            && is_string($error)
+            && str_starts_with($error, 'NXDOMAIN')
+            && ! $offer->registrar_hold
+            && ! $offer->registrar_disabled
+        ) {
+            SyncOfferRegistrarStatusJob::dispatch($offer->id);
+        }
 
         if ($nextStatus === 'ok') {
             try {
