@@ -50,12 +50,22 @@ class RecheckInfrastructureDnsJob implements ShouldBeUnique, ShouldQueue
             return;
         }
 
-        if ($provisioner->settleIfAlreadyLive($offer)) {
+        $meta = is_array($offer->infra_meta) ? $offer->infra_meta : [];
+        $cutoverOpen = ($meta['dynadot_ns'] ?? '') === 'pending'
+            && ($meta['dns_via'] ?? '') !== 'records';
+
+        // Open registrar cutover: adopt the live CF zone before settling, so a
+        // restore leftover pending zone is not frozen as "DNS done".
+        if (! $cutoverOpen && $provisioner->settleIfAlreadyLive($offer)) {
             return;
         }
 
         try {
             $provisioner->recheckDns($offer);
+            $fresh = $offer->fresh();
+            if ($fresh && $provisioner->settleIfAlreadyLive($fresh)) {
+                return;
+            }
             if ($deploy->enqueueDeployAfterInfra($offer->fresh())) {
                 Log::info('Auto-deploy queued after DNS recheck', [
                     'offer' => $this->offerId,

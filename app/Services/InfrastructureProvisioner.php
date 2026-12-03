@@ -156,6 +156,10 @@ class InfrastructureProvisioner
     /**
      * Site already answers HTTPS and registrar NS is not mid-cutover.
      * Stop the orange «Очікується DNS» and the every-minute recheck.
+     *
+     * Restore can create a new CF zone while public NS still point at the
+     * previous (working) pair. If Dynadot set_ns is IP-locked, that cutover
+     * never finishes — keep the live site instead of waiting forever.
      */
     public function settleIfAlreadyLive(Offer $offer): bool
     {
@@ -164,7 +168,13 @@ class InfrastructureProvisioner
         }
 
         $meta = is_array($offer->infra_meta) ? $offer->infra_meta : [];
-        if (($meta['dynadot_ns'] ?? '') === 'pending' && ($meta['dns_via'] ?? '') !== 'records') {
+        $nsPending = ($meta['dynadot_ns'] ?? '') === 'pending';
+        $publicNsMatch = ($meta['dns_via'] ?? '') === 'records';
+        $stuckUnauthorized = $nsPending && DynadotClient::isUnauthorizedIpError(
+            isset($meta['dynadot_ns_error']) ? (string) $meta['dynadot_ns_error'] : null,
+        );
+
+        if ($nsPending && ! $publicNsMatch && ! $stuckUnauthorized) {
             return false;
         }
 
@@ -174,7 +184,13 @@ class InfrastructureProvisioner
 
         $meta['dns'] = 'done';
         if (($meta['dns_via'] ?? '') === '') {
-            $meta['dns_via'] = 'https';
+            $meta['dns_via'] = $publicNsMatch ? 'records' : 'https';
+        }
+        if ($stuckUnauthorized || $publicNsMatch) {
+            $meta['dynadot_ns'] = 'done';
+            if ($stuckUnauthorized) {
+                unset($meta['dynadot_ns_error']);
+            }
         }
         unset($meta['dns_error']);
         $offer->update([
@@ -220,9 +236,17 @@ class InfrastructureProvisioner
         $liveNs = $this->publicDns->nameservers($domain);
         if ($expectedNs !== [] && ! CloudflareZoneCutover::registrarNsMatch($liveNs, $expectedNs)) {
             try {
-                $this->syncLiveZoneOriginA($offer, $serverIp);
+                if ($this->adoptLiveOwnedZone($offer, $meta, $domain, $serverIp, $options)) {
+                    $expectedNs = is_array($meta['nameservers'] ?? null) ? $meta['nameservers'] : $expectedNs;
+                } else {
+                    $this->syncLiveZoneOriginA($offer, $serverIp);
+                }
             } catch (\Throwable) {
-                // Best-effort: origin move must not wait on the old zone token.
+                try {
+                    $this->syncLiveZoneOriginA($offer, $serverIp);
+                } catch (\Throwable) {
+                    // Best-effort: origin move must not wait on the old zone token.
+                }
             }
         }
 
@@ -693,6 +717,91 @@ class InfrastructureProvisioner
         }
 
         $this->writeOriginARecords($live['settings'], $live['zone_id'], $domain, $ip);
+
+        return true;
+    }
+
+    /**
+     * Restore / CF slot switch can leave a pending zone on the assigned
+     * account while public NS still point at an older zone we own. Bind the
+     * offer back to that live zone instead of waiting on Dynadot set_ns.
+     *
+     * @param  array<string, mixed>  $meta
+     * @param  array<string, bool>  $options
+     */
+    private function adoptLiveOwnedZone(
+        Offer $offer,
+        array &$meta,
+        string $domain,
+        string $serverIp,
+        array $options,
+    ): bool {
+        $liveNs = $this->publicDns->nameservers($domain);
+        if ($liveNs === []) {
+            return false;
+        }
+
+        $candidates = $this->cloudflareSettingsCandidates($offer);
+        $live = $this->findCloudflareZoneMatchingNs($candidates, $domain, $liveNs);
+        if ($live === null) {
+            return false;
+        }
+
+        $settings = $live['settings'];
+        $zoneId = trim((string) $live['zone_id']);
+        $nameservers = is_array($live['nameservers'] ?? null) ? $live['nameservers'] : [];
+        if ($zoneId === '' || $nameservers === []) {
+            return false;
+        }
+
+        $oldZoneId = trim((string) ($meta['cloudflare_zone_id'] ?? ''));
+        $oldToken = CloudflareClient::normalizeApiToken((string) ($offer->cloudflare_api_token ?? ''));
+        $newToken = CloudflareClient::normalizeApiToken((string) ($settings->cloudflare_api_token ?? ''));
+
+        if ($oldZoneId === $zoneId
+            && CloudflareZoneCutover::registrarNsMatch($liveNs, is_array($meta['nameservers'] ?? null) ? $meta['nameservers'] : [])
+        ) {
+            return false;
+        }
+
+        $this->cloudflare->ensureRootARecord($settings, $zoneId, $domain, $serverIp);
+        $settings->deploy_host = $serverIp;
+        $this->applyCloudflareEdge($settings, $domain, $zoneId, $options, $meta);
+
+        $meta['cloudflare'] = 'done';
+        $meta['cloudflare_zone_id'] = $zoneId;
+        $meta['nameservers'] = $nameservers;
+        $meta['cloudflare_dns'] = 'done';
+        $meta['cloudflare_www_dns'] = 'done';
+        $meta['deploy_host'] = $serverIp;
+        $meta['dynadot_ns'] = 'done';
+        unset($meta['dynadot_ns_error'], $meta['dns_error']);
+
+        $offer->update([
+            'cloudflare_api_token' => $settings->cloudflare_api_token,
+            'cloudflare_account_id' => $settings->cloudflare_account_id,
+            'cloudflare_account_name' => $settings->cloudflare_account_name,
+            'deploy_panel_name' => $serverIp,
+            'infra_status' => 'ready',
+            'infra_error' => null,
+            'infra_meta' => $meta,
+        ]);
+
+        if ($oldZoneId !== '' && $oldZoneId !== $zoneId && $oldToken !== ''
+            && ($newToken === '' || ! hash_equals($newToken, $oldToken))
+        ) {
+            try {
+                $oldSettings = $settings->replicate();
+                $oldSettings->cloudflare_api_token = $oldToken;
+                $oldZone = $this->cloudflare->findZone($oldSettings, $domain);
+                $oldStatus = strtolower((string) ($oldZone['status'] ?? ''));
+                if ($oldZone !== null && in_array($oldStatus, ['pending', 'moved', 'initializing'], true)) {
+                    $this->cloudflare->deleteZone($oldSettings, $oldZoneId);
+                }
+            } catch (\Throwable) {
+                // Leftover unused pending zone is harmless.
+            }
+        }
 
         return true;
     }

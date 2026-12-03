@@ -109,6 +109,11 @@ class RecheckInfrastructureDns extends Command
         $provisioner = app(InfrastructureProvisioner::class);
         $settled = 0;
         foreach ($offers as $offer) {
+            $meta = is_array($offer->infra_meta) ? $offer->infra_meta : [];
+            // Let RecheckInfrastructureDnsJob adopt the live CF zone first.
+            if (($meta['dynadot_ns'] ?? '') === 'pending' && ($meta['dns_via'] ?? '') !== 'records') {
+                continue;
+            }
             if ($provisioner->settleIfAlreadyLive($offer)) {
                 $settled++;
             }

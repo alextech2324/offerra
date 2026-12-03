@@ -101,4 +101,40 @@ class SettleLiveDnsTest extends TestCase
         $this->assertFalse(app(InfrastructureProvisioner::class)->settleIfAlreadyLive($offer));
         $this->assertSame('pending', $offer->fresh()->dnsStatus());
     }
+
+    public function test_unauthorized_set_ns_is_settled_when_https_already_works(): void
+    {
+        Queue::fake();
+
+        $user = User::factory()->create();
+        $offer = Offer::query()->create([
+            'user_id' => $user->id,
+            'folder' => 'stuck-ns.test',
+            'brand' => 'StuckNs',
+            'domain' => 'stuck-ns.test',
+            'geo' => 'SE',
+            'lang' => 'sv',
+            'template' => 'default',
+            'status' => 'deployed',
+            'from_search_team' => false,
+            'provision_infrastructure' => true,
+            'infra_status' => 'ready',
+            'availability_status' => 'ok',
+            'infra_meta' => [
+                'dns' => 'pending',
+                'dynadot_ns' => 'pending',
+                'dynadot_ns_error' => 'unauthorized ip address: 38.180.121.50',
+            ],
+        ]);
+
+        $this->assertSame('pending', $offer->dnsStatus());
+        $this->assertTrue(app(InfrastructureProvisioner::class)->settleIfAlreadyLive($offer));
+
+        $offer->refresh();
+        $this->assertSame('ready', $offer->dnsStatus());
+        $this->assertSame('done', $offer->infra_meta['dns'] ?? null);
+        $this->assertSame('https', $offer->infra_meta['dns_via'] ?? null);
+        $this->assertSame('done', $offer->infra_meta['dynadot_ns'] ?? null);
+        Queue::assertPushedOn('gsc', ProbeOfferAvailabilityJob::class);
+    }
 }
