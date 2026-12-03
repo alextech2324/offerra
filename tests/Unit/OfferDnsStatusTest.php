@@ -132,6 +132,20 @@ class OfferDnsStatusTest extends TestCase
         $this->assertSame('whois', $offer->registrarAlert());
     }
 
+    public function test_archived_whois_hold_does_not_override_dns_status(): void
+    {
+        $offer = new Offer([
+            'status' => 'archived',
+            'provision_infrastructure' => true,
+            'infra_status' => 'ready',
+            'registrar_hold' => true,
+            'registrar_unverified' => true,
+            'infra_meta' => ['dns' => 'done'],
+        ]);
+
+        $this->assertSame('ready', $offer->dnsStatus());
+    }
+
     public function test_registrar_alert_is_null_when_unverified_but_not_yet_held(): void
     {
         $offer = new Offer([

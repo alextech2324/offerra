@@ -187,7 +187,9 @@ class Offer extends Model
      */
     public function dnsStatus(): string
     {
-        if ($this->registrar_hold || $this->registrar_disabled) {
+        if (($this->registrar_hold || $this->registrar_disabled)
+            && ($this->status === null || $this->status === 'deployed')
+        ) {
             return 'hold';
         }
 
@@ -297,9 +299,9 @@ class Offer extends Model
             'infra_error' => $this->infra_status === 'failed' ? $this->infra_error : null,
             'dns_status' => $this->dnsStatus(),
             'dns_error' => is_array($this->infra_meta) ? ($this->infra_meta['dns_error'] ?? null) : null,
-            'registrar_alert' => $this->registrarAlert(),
-            'registrar_hold' => (bool) $this->registrar_hold,
-            'registrar_unverified' => (bool) $this->registrar_unverified,
+            'registrar_alert' => $this->status === 'deployed' ? $this->registrarAlert() : null,
+            'registrar_hold' => $this->status === 'deployed' && (bool) $this->registrar_hold,
+            'registrar_unverified' => $this->status === 'deployed' && (bool) $this->registrar_unverified,
             'gsc_status' => is_array($this->infra_meta)
                 ? (string) (($this->infra_meta['gsc']['status'] ?? '') ?: '')
                 : '',

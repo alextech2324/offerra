@@ -81,4 +81,39 @@ class RegistrarWhoisBannerTest extends TestCase
                 ->has('offers.data', 1)
                 ->where('offers.data.0.domain', 'held-whois.org'));
     }
+
+    public function test_whois_banner_and_filter_ignore_archived_offers(): void
+    {
+        $user = User::factory()->create();
+        Offer::query()->create([
+            'user_id' => $user->id,
+            'folder' => 'archived-whois.org',
+            'brand' => 'Old',
+            'domain' => 'archived-whois.org',
+            'geo' => 'RO',
+            'lang' => 'ro',
+            'template' => 'audax',
+            'status' => 'archived',
+            'archived_at' => now(),
+            'from_search_team' => false,
+            'dynadot_account_name' => 'sidney228',
+            'registrar_hold' => true,
+            'registrar_unverified' => true,
+        ]);
+
+        $this->actingAs($user)
+            ->get(route('offers.index'))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Panel/Offers/Index')
+                ->where('whoisBanner.holdCount', 0)
+                ->where('whoisBanner.accounts', []));
+
+        $this->actingAs($user)
+            ->get(route('offers.index', ['availability' => 'whois']))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Panel/Offers/Index')
+                ->has('offers.data', 0));
+    }
 }

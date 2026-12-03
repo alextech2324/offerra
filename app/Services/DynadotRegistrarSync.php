@@ -11,8 +11,7 @@ use Throwable;
 
 class DynadotRegistrarSync
 {
-    /** @var list<string> */
-    private const INACTIVE = ['archived', 'archiving', 'purging', 'teardown_failed'];
+    /** Live offers only — archived / drafts are not shown in the WHOIS banner. */
 
     public function __construct(private readonly DynadotClient $dynadot) {}
 
@@ -65,7 +64,7 @@ class DynadotRegistrarSync
         }
 
         $offers = Offer::query()
-            ->whereNotIn('status', self::INACTIVE)
+            ->where('status', 'deployed')
             ->whereIn('domain', array_keys($byDomain))
             ->get();
 

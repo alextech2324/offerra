@@ -279,7 +279,7 @@ class OfferController extends Controller
      */
     private function whoisBanner(User $user): array
     {
-        $query = Offer::query()->whereNotIn('status', ['archived', 'archiving', 'purging', 'teardown_failed']);
+        $query = Offer::query()->where('status', 'deployed');
         $this->applyOfferVisibility($query, $user);
 
         $holdCount = (clone $query)
@@ -358,7 +358,9 @@ class OfferController extends Controller
         } elseif (($filters['availability'] ?? '') === 'down') {
             $query->where('availability_status', 'down')->whereNull('cf_abuse_at');
         } elseif (($filters['availability'] ?? '') === 'whois') {
-            $query->where('registrar_hold', true)->where('registrar_unverified', true);
+            $query->where('status', 'deployed')
+                ->where('registrar_hold', true)
+                ->where('registrar_unverified', true);
         } elseif (($filters['availability'] ?? '') === 'abuse') {
             $query->whereNotNull('cf_abuse_at');
         } elseif (($filters['availability'] ?? '') === 'unchecked') {
