@@ -308,6 +308,34 @@ function registrarHint(offer) {
     }
 }
 
+function cfAbuseSourceLabel(offer) {
+    if (!offer?.cf_abuse) {
+        return null;
+    }
+
+    const label = String(offer.cf_abuse_reporter || '').trim();
+
+    return label || 'анонім';
+}
+
+function cfAbuseSourceBadge(offer) {
+    const label = cfAbuseSourceLabel(offer);
+    if (!label) {
+        return null;
+    }
+
+    const kind = offer.cf_abuse_kind === 'company' ? 'company' : 'anonymous';
+    const title = kind === 'company'
+        ? `Скаргу подала компанія: ${label}`
+        : 'Скаргу подав анонім (send-anon / без компанії)';
+
+    return (
+        <span className={`cf-abuse-source cf-abuse-source--${kind}`} title={title}>
+            {kind === 'company' ? label : 'анонім'}
+        </span>
+    );
+}
+
 function registrarHintTitle(offer) {
     if (offer.registrar_alert === 'whois') {
         return 'Домен на clientHold через непідтверджений WHOIS. У кабінеті Dynadot: My Domains → Contact Records → gTLD Verification.';
@@ -370,9 +398,10 @@ function availabilityDot(offer, { onClick, busy = false } = {}) {
     let label = 'Доступність ще не перевірена';
 
     if (offer.cf_abuse) {
+        const source = cfAbuseSourceLabel(offer);
         tone = 'abuse';
-        title = `Cloudflare abuse\n${checked}${error}`;
-        label = 'Cloudflare abuse';
+        title = `Cloudflare abuse · ${source}\n${checked}${error}`;
+        label = `Cloudflare abuse · ${source}`;
     } else if (status === 'ok') {
         tone = 'ok';
         title = `Сайт відкривається\n${checked}`;
@@ -2223,6 +2252,7 @@ export default function OffersIndex({
                                                         )}
                                                     </button>
                                                 </div>
+                                                {cfAbuseSourceBadge(offer)}
                                             </div>
                                         </td>
                                     )}
@@ -2409,6 +2439,7 @@ export default function OffersIndex({
                                             {copiedDomainId === offer.id ? '✓' : '⧉'}
                                         </button>
                                     </div>
+                                    {cfAbuseSourceBadge(offer)}
                                 </div>
                             </div>
                             <div className="offer-mobile-card__badges">

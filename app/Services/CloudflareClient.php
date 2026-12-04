@@ -875,6 +875,71 @@ class CloudflareClient
     }
 
     /**
+     * Detail for one incoming T&S report (submitter is often only here, not in the list).
+     *
+     * @return array{ok: bool, forbidden: bool, status: int, report: array<string, mixed>|null, error?: string}
+     */
+    public function getAbuseReport(string $token, string $accountId, string $reportId): array
+    {
+        $token = self::normalizeApiToken($token);
+        $accountId = trim($accountId);
+        $reportId = trim($reportId);
+
+        if ($token === '' || $accountId === '' || $reportId === '') {
+            return [
+                'ok' => false,
+                'forbidden' => false,
+                'status' => 0,
+                'report' => null,
+                'error' => 'missing_credentials',
+            ];
+        }
+
+        $url = 'https://api.cloudflare.com/client/v4/accounts/'.$accountId.'/abuse-reports/'.rawurlencode($reportId);
+
+        $response = Http::timeout(30)
+            ->withToken($token)
+            ->acceptJson()
+            ->get($url);
+
+        $status = $response->status();
+
+        if ($status === 401 || $status === 403) {
+            return [
+                'ok' => false,
+                'forbidden' => true,
+                'status' => $status,
+                'report' => null,
+                'error' => 'trust_and_safety_read_required',
+            ];
+        }
+
+        if ($response->failed()) {
+            $payload = $response->json();
+            $detail = is_array($payload) ? $this->extractError($payload) : '';
+
+            return [
+                'ok' => false,
+                'forbidden' => false,
+                'status' => $status,
+                'report' => null,
+                'error' => $detail !== '' ? $detail : ('HTTP '.$status),
+            ];
+        }
+
+        /** @var array<string, mixed> $payload */
+        $payload = $response->json() ?? [];
+        $result = $payload['result'] ?? null;
+
+        return [
+            'ok' => is_array($result),
+            'forbidden' => false,
+            'status' => $status,
+            'report' => is_array($result) ? $result : null,
+        ];
+    }
+
+    /**
      * @param  array<string, mixed>  $zone
      * @return array{zone_id: string, nameservers: list<string>, status: string}
      */

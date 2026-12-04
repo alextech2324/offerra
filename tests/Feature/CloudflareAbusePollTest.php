@@ -46,6 +46,45 @@ class CloudflareAbusePollTest extends TestCase
         $this->assertSame('rep-1', $result['reports'][0]['id'] ?? null);
     }
 
+    public function test_get_abuse_report_parses_submitter(): void
+    {
+        Http::fake([
+            'https://api.cloudflare.com/client/v4/accounts/acct1/abuse-reports/rep-1' => Http::response([
+                'success' => true,
+                'result' => [
+                    'id' => 'rep-1',
+                    'submitter' => ['company' => 'Netcraft Ltd'],
+                ],
+            ]),
+        ]);
+
+        $result = (new CloudflareClient)->getAbuseReport('cf-token', 'acct1', 'rep-1');
+
+        $this->assertTrue($result['ok']);
+        $this->assertFalse($result['forbidden']);
+        $this->assertSame('Netcraft Ltd', $result['report']['submitter']['company'] ?? null);
+    }
+
+    public function test_classify_submitter_anonymous_vs_company(): void
+    {
+        $this->assertSame(
+            ['kind' => 'anonymous', 'label' => 'анонім'],
+            CloudflareAbuseReport::classifySubmitter(null),
+        );
+        $this->assertSame(
+            ['kind' => 'anonymous', 'label' => 'анонім'],
+            CloudflareAbuseReport::classifySubmitter(['name' => 'anonymous']),
+        );
+        $this->assertSame(
+            ['kind' => 'company', 'label' => 'Netcraft'],
+            CloudflareAbuseReport::classifySubmitter(['email' => 'a@netcraft.com']),
+        );
+        $this->assertSame(
+            ['kind' => 'company', 'label' => 'acme.io'],
+            CloudflareAbuseReport::classifySubmitter(['email' => 'ops@acme.io']),
+        );
+    }
+
     public function test_list_abuse_reports_marks_forbidden_on_403(): void
     {
         Http::fake([
@@ -81,6 +120,7 @@ class CloudflareAbusePollTest extends TestCase
                     return str_contains($text, 'Cloudflare abuse')
                         && str_contains($text, $offer->domain)
                         && str_contains($text, 'PHISH')
+                        && str_contains($text, 'Джерело: анонім')
                         && str_contains($text, (string) $user?->name)
                         && str_contains($text, (string) $user?->email)
                         && str_contains($text, 'GEO: IT / it')
@@ -104,9 +144,12 @@ class CloudflareAbusePollTest extends TestCase
             'cf_report_id' => 'rep-phish',
             'domain' => 'phish-me.live',
             'offer_id' => $offer->id,
+            'reporter_kind' => 'anonymous',
+            'reporter_label' => 'анонім',
         ]);
         $this->assertNotNull(CloudflareAbuseReport::query()->where('cf_report_id', 'rep-phish')->value('notified_at'));
         $this->assertNotNull($offer->fresh()->cf_abuse_at);
+        $this->assertSame('анонім', $offer->fresh()->cf_abuse_reporter);
         $this->assertSame('deployed', $offer->fresh()->status);
         Queue::assertPushed(ArchiveCfAbuseOfferJob::class, function (ArchiveCfAbuseOfferJob $job) use ($offer) {
             if ($job->offerId !== $offer->id || $job->delay === null) {
@@ -140,6 +183,102 @@ class CloudflareAbusePollTest extends TestCase
 
         $stats = app(CloudflareAbusePollService::class)->poll();
         $this->assertSame(1, $stats['notified']);
+    }
+
+    public function test_netcraft_submitter_is_shown_in_telegram_and_panel(): void
+    {
+        Queue::fake();
+        [$offer] = $this->liveOfferWithTelegram('netcraft-phish.live');
+
+        Http::fake($this->cfReportsFake('acct1', [
+            [
+                'id' => 'rep-netcraft',
+                'domain' => 'netcraft-phish.live',
+                'type' => 'PHISH',
+                'status' => 'accepted',
+                'submitter' => [
+                    'company' => 'Netcraft Ltd',
+                    'email' => 'reports@netcraft.com',
+                    'name' => 'Abuse Desk',
+                    'telephone' => '+441234567',
+                ],
+            ],
+        ]));
+
+        $this->mock(TelegramNotifier::class, function ($mock): void {
+            $mock->shouldReceive('send')
+                ->once()
+                ->withArgs(fn ($settings, string $text) => str_contains($text, 'Джерело: компанія · Netcraft'))
+                ->andReturn(true);
+        });
+
+        $stats = app(CloudflareAbusePollService::class)->poll();
+        $this->assertSame(1, $stats['notified']);
+
+        $row = CloudflareAbuseReport::query()->where('cf_report_id', 'rep-netcraft')->first();
+        $this->assertNotNull($row);
+        $this->assertSame('company', $row->reporter_kind);
+        $this->assertSame('Netcraft', $row->reporter_label);
+        $this->assertSame('netcraft.com', $row->payload['submitter']['email_domain'] ?? null);
+        $this->assertArrayNotHasKey('email', $row->payload['submitter'] ?? []);
+        $this->assertArrayNotHasKey('telephone', $row->payload['submitter'] ?? []);
+        $this->assertSame('Netcraft', $offer->fresh()->cf_abuse_reporter);
+
+        $admin = User::factory()->admin()->create();
+        $this->actingAs($admin)
+            ->get(route('offers.index'))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('offers.data.0.cf_abuse', true)
+                ->where('offers.data.0.cf_abuse_kind', 'company')
+                ->where('offers.data.0.cf_abuse_reporter', 'Netcraft'));
+    }
+
+    public function test_detail_fetch_fills_submitter_missing_from_list(): void
+    {
+        Queue::fake();
+        [$offer] = $this->liveOfferWithTelegram('detail-phish.live');
+
+        Http::fake([
+            'https://api.cloudflare.com/client/v4/accounts/acct1/abuse-reports/rep-detail' => Http::response([
+                'success' => true,
+                'result' => [
+                    'id' => 'rep-detail',
+                    'domain' => 'detail-phish.live',
+                    'type' => 'PHISH',
+                    'status' => 'accepted',
+                    'submitter' => [
+                        'company' => 'PhishTank',
+                        'email' => 'reports@phishtank.com',
+                    ],
+                ],
+            ]),
+            'https://api.cloudflare.com/client/v4/accounts/acct1/abuse-reports*' => Http::response([
+                'success' => true,
+                'result' => [
+                    'reports' => [
+                        [
+                            'id' => 'rep-detail',
+                            'domain' => 'detail-phish.live',
+                            'type' => 'PHISH',
+                            'status' => 'accepted',
+                        ],
+                    ],
+                ],
+            ]),
+        ]);
+
+        $this->mock(TelegramNotifier::class, function ($mock): void {
+            $mock->shouldReceive('send')
+                ->once()
+                ->withArgs(fn ($settings, string $text) => str_contains($text, 'Джерело: компанія · PhishTank'))
+                ->andReturn(true);
+        });
+
+        app(CloudflareAbusePollService::class)->poll();
+
+        $this->assertSame('PhishTank', $offer->fresh()->cf_abuse_reporter);
+        $this->assertSame('company', CloudflareAbuseReport::query()->where('cf_report_id', 'rep-detail')->value('reporter_kind'));
     }
 
     public function test_second_phish_report_same_offer_does_not_telegram_again(): void
@@ -403,6 +542,9 @@ class CloudflareAbusePollTest extends TestCase
         $this->makeOffer($user, 'dead-reason.live', 'archived', Offer::ARCHIVE_REASON_STALE_DEAD);
         $this->makeOffer($user, 'abuse-reason.live', 'archived', Offer::ARCHIVE_REASON_CF_ABUSE);
 
+        $abused = Offer::query()->where('domain', 'abuse-reason.live')->first();
+        $abused?->forceFill(['cf_abuse_reporter' => 'Netcraft'])->save();
+
         $this->actingAs($user)
             ->get(route('offers.archive.index', ['archive_reason' => 'cf_abuse']))
             ->assertOk()
@@ -410,6 +552,8 @@ class CloudflareAbusePollTest extends TestCase
                 ->component('Panel/Offers/Archive')
                 ->where('offers.data.0.domain', 'abuse-reason.live')
                 ->where('offers.data.0.archive_reason', 'cf_abuse')
+                ->where('offers.data.0.archive_reason_label', 'CF abuse · компанія · Netcraft')
+                ->where('offers.data.0.cf_abuse_kind', 'company')
                 ->where('offers.total', 1));
     }
 
@@ -473,11 +617,25 @@ class CloudflareAbusePollTest extends TestCase
      */
     private function cfReportsFake(string $accountId, array $reports): array
     {
-        return [
-            'https://api.cloudflare.com/client/v4/accounts/'.$accountId.'/abuse-reports*' => Http::response([
+        $base = 'https://api.cloudflare.com/client/v4/accounts/'.$accountId.'/abuse-reports';
+        $map = [];
+
+        foreach ($reports as $report) {
+            $id = trim((string) ($report['id'] ?? ''));
+            if ($id === '') {
+                continue;
+            }
+            $map[$base.'/'.$id] = Http::response([
                 'success' => true,
-                'result' => ['reports' => $reports],
-            ]),
-        ];
+                'result' => $report,
+            ]);
+        }
+
+        $map[$base.'*'] = Http::response([
+            'success' => true,
+            'result' => ['reports' => $reports],
+        ]);
+
+        return $map;
     }
 }

@@ -101,7 +101,7 @@ class CloudflareAbusePollService
                 continue;
             }
 
-            $outcome = $this->ingest($accountId, $report);
+            $outcome = $this->ingest($token, $accountId, $report);
             if ($outcome['created']) {
                 $new++;
             }
@@ -123,7 +123,7 @@ class CloudflareAbusePollService
      * @param  array<string, mixed>  $report
      * @return array{created: bool, notified: bool}
      */
-    private function ingest(string $accountId, array $report): array
+    private function ingest(string $token, string $accountId, array $report): array
     {
         $cfReportId = trim((string) ($report['id'] ?? ''));
         if ($cfReportId === '') {
@@ -146,7 +146,9 @@ class CloudflareAbusePollService
         $domain = $this->normalizeDomain((string) ($report['domain'] ?? ''));
         $type = strtoupper(trim((string) ($report['type'] ?? '')));
         $status = strtolower(trim((string) ($report['status'] ?? '')));
+        $report = $this->hydrateSubmitter($token, $accountId, $cfReportId, $type, $report);
         $offer = $this->matchOffer($domain);
+        $reporter = CloudflareAbuseReport::classifySubmitter($report['submitter'] ?? null);
 
         try {
             $row = CloudflareAbuseReport::query()->create([
@@ -155,6 +157,8 @@ class CloudflareAbusePollService
                 'domain' => $domain !== '' ? $domain : null,
                 'type' => $type !== '' ? $type : null,
                 'status' => $status !== '' ? $status : null,
+                'reporter_kind' => $reporter['kind'],
+                'reporter_label' => $reporter['label'],
                 'offer_id' => $offer?->id,
                 'user_id' => $offer?->user_id,
                 'payload' => $this->compactPayload($report),
@@ -164,7 +168,7 @@ class CloudflareAbusePollService
         }
 
         if ($offer && in_array($type, self::NOTIFY_TYPES, true)) {
-            $this->markLiveOfferAbused($offer);
+            $this->markLiveOfferAbused($offer, $reporter);
         }
 
         return [
@@ -196,7 +200,10 @@ class CloudflareAbusePollService
             return false;
         }
 
-        $this->markLiveOfferAbused($offer);
+        $this->markLiveOfferAbused($offer, [
+            'kind' => $row->reporter_kind ?: 'anonymous',
+            'label' => $row->reporter_label ?: 'анонім',
+        ]);
 
         if ($this->offerAlreadyNotified($offer, $row)) {
             $row->forceFill([
@@ -227,18 +234,63 @@ class CloudflareAbusePollService
         return $sent;
     }
 
-    private function markLiveOfferAbused(Offer $offer): void
+    /**
+     * @param  array{kind: string, label: string}|null  $reporter
+     */
+    private function markLiveOfferAbused(Offer $offer, ?array $reporter = null): void
     {
         if (in_array($offer->status, self::INACTIVE_STATUSES, true)) {
             return;
         }
 
-        if ($offer->cf_abuse_at !== null) {
+        $patch = [];
+        if ($reporter !== null) {
+            $next = $this->preferredReporterLabel(
+                (string) ($offer->cf_abuse_reporter ?? ''),
+                $reporter,
+            );
+            if ($next !== (string) ($offer->cf_abuse_reporter ?? '')) {
+                $patch['cf_abuse_reporter'] = $next;
+            }
+        }
+
+        if ($offer->cf_abuse_at === null) {
+            $patch['cf_abuse_at'] = now();
+            if (! isset($patch['cf_abuse_reporter'])) {
+                $patch['cf_abuse_reporter'] = $reporter['label'] ?? 'анонім';
+            }
+        }
+
+        if ($patch === []) {
             return;
         }
 
-        $offer->forceFill(['cf_abuse_at' => now()])->save();
-        $this->scheduleAutoArchive($offer);
+        $wasNew = $offer->cf_abuse_at === null;
+        $offer->forceFill($patch)->save();
+        if ($wasNew) {
+            $this->scheduleAutoArchive($offer);
+        }
+    }
+
+    /**
+     * @param  array{kind: string, label: string}  $incoming
+     */
+    private function preferredReporterLabel(string $current, array $incoming): string
+    {
+        $next = trim((string) ($incoming['label'] ?? ''));
+        if ($next === '') {
+            $next = 'анонім';
+        }
+
+        if ($current === '' || $current === 'анонім') {
+            return $next;
+        }
+
+        if (($incoming['kind'] ?? '') === 'company') {
+            return $next;
+        }
+
+        return $current;
     }
 
     public function archiveDueOffers(): int
@@ -366,9 +418,66 @@ class CloudflareAbusePollService
      * @param  array<string, mixed>  $report
      * @return array<string, mixed>
      */
+    private function hydrateSubmitter(string $token, string $accountId, string $cfReportId, string $type, array $report): array
+    {
+        if (! in_array($type, self::NOTIFY_TYPES, true) || ! $this->submitterMissing($report['submitter'] ?? null)) {
+            return $report;
+        }
+
+        $detail = $this->cloudflare->getAbuseReport($token, $accountId, $cfReportId);
+        if (! ($detail['ok'] ?? false) || ! is_array($detail['report'] ?? null)) {
+            return $report;
+        }
+
+        foreach (['submitter', 'justification', 'original_work', 'urls'] as $key) {
+            if (! array_key_exists($key, $report) && array_key_exists($key, $detail['report'])) {
+                $report[$key] = $detail['report'][$key];
+            }
+        }
+
+        if (isset($detail['report']['submitter'])) {
+            $report['submitter'] = $detail['report']['submitter'];
+        }
+
+        return $report;
+    }
+
+    private function submitterMissing(mixed $submitter): bool
+    {
+        if (! is_array($submitter)) {
+            return true;
+        }
+
+        foreach (['company', 'email', 'email_domain', 'name'] as $key) {
+            if (trim((string) ($submitter[$key] ?? '')) !== '') {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * @param  array<string, mixed>  $report
+     * @return array<string, mixed>
+     */
     private function compactPayload(array $report): array
     {
-        unset($report['justification'], $report['original_work'], $report['submitter']);
+        unset($report['justification'], $report['original_work']);
+        $submitter = $report['submitter'] ?? null;
+        if (is_array($submitter)) {
+            $email = strtolower(trim((string) ($submitter['email'] ?? '')));
+            $emailDomain = '';
+            if (str_contains($email, '@')) {
+                $emailDomain = ltrim((string) strrchr($email, '@'), '@');
+            }
+            $report['submitter'] = array_filter([
+                'company' => trim((string) ($submitter['company'] ?? '')),
+                'email_domain' => $emailDomain,
+            ], static fn ($value) => $value !== '');
+        } else {
+            unset($report['submitter']);
+        }
 
         return $report;
     }
@@ -406,6 +515,7 @@ class CloudflareAbusePollService
             '',
             'Домен: '.$domain,
             'Тип: '.strtoupper((string) $row->type),
+            'Джерело: '.$row->reporterLine(),
             $userLine,
             trim((string) $offer->brand) !== '' ? 'Бренд: '.$offer->brand : null,
             $geoLine,

@@ -64,6 +64,7 @@ class Offer extends Model
         'availability_error',
         'availability_fail_streak',
         'cf_abuse_at',
+        'cf_abuse_reporter',
         'registrar_hold',
         'registrar_unverified',
         'registrar_disabled',
@@ -315,6 +316,8 @@ class Offer extends Model
                 ->format('Y-m-d H:i'),
             'availability_error' => $this->availability_error,
             'cf_abuse' => $this->cf_abuse_at !== null,
+            'cf_abuse_reporter' => $this->cfAbuseReporterLabel(),
+            'cf_abuse_kind' => $this->cfAbuseReporterKind(),
             'infra_meta' => $this->infra_meta ?? [],
         ];
     }
@@ -405,9 +408,40 @@ class Offer extends Model
     {
         return match ($this->archive_reason) {
             self::ARCHIVE_REASON_STALE_DEAD => 'Мертвий',
-            self::ARCHIVE_REASON_CF_ABUSE => 'CF abuse',
+            self::ARCHIVE_REASON_CF_ABUSE => $this->cfAbuseArchiveLabel(),
             default => 'Вручну',
         };
+    }
+
+    public function cfAbuseReporterLabel(): ?string
+    {
+        $label = trim((string) ($this->cf_abuse_reporter ?? ''));
+
+        return $label !== '' ? $label : null;
+    }
+
+    public function cfAbuseReporterKind(): ?string
+    {
+        if ($this->cf_abuse_at === null && $this->archive_reason !== self::ARCHIVE_REASON_CF_ABUSE) {
+            return null;
+        }
+
+        $label = $this->cfAbuseReporterLabel();
+        if ($label === null || $label === 'анонім') {
+            return 'anonymous';
+        }
+
+        return 'company';
+    }
+
+    private function cfAbuseArchiveLabel(): string
+    {
+        $label = $this->cfAbuseReporterLabel();
+        if ($this->cfAbuseReporterKind() === 'company' && $label) {
+            return 'CF abuse · компанія · '.$label;
+        }
+
+        return $label ? 'CF abuse · '.$label : 'CF abuse';
     }
 
 }
