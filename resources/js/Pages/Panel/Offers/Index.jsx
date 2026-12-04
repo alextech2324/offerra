@@ -1637,7 +1637,7 @@ export default function OffersIndex({
                         <span className="availability-dot availability-dot--abuse" aria-hidden="true" />
                         <strong>{abuseCount}</strong>
                         {' '}
-                        оферів з Cloudflare abuse — архів лише вручну.
+                        оферів з Cloudflare abuse — анонім іде на запасний CF і інший сервер, компанія в архів.
                     </button>
                     <button
                         type="button"

@@ -4,9 +4,14 @@ namespace Tests\Feature;
 
 use App\Jobs\ArchiveCfAbuseOfferJob;
 use App\Jobs\ArchiveOfferJob;
+use App\Jobs\DeployOfferJob;
+use App\Jobs\PurgeOfferFromOriginJob;
+use App\Jobs\RebindOfferDnsJob;
+use App\Jobs\SwitchOfferCloudflareJob;
 use App\Models\CloudflareAbuseReport;
 use App\Models\CloudflareAccount;
 use App\Models\Offer;
+use App\Models\OriginServer;
 use App\Models\User;
 use App\Models\UserSetting;
 use App\Services\CloudflareAbusePollService;
@@ -14,6 +19,7 @@ use App\Services\CloudflareClient;
 use App\Services\OfferAvailabilityProbe;
 use App\Services\TelegramNotifier;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Tests\TestCase;
@@ -126,7 +132,7 @@ class CloudflareAbusePollTest extends TestCase
                         && str_contains($text, (string) $user?->email)
                         && str_contains($text, 'GEO: IT / it')
                         && str_contains($text, 'Шаблон: default')
-                        && str_contains($text, 'Архів лише вручну в панелі.')
+                        && str_contains($text, 'Анонімний abuse — змінили Cloudflare і сервер. Від вас дій не потрібно.')
                         && $created !== null
                         && str_contains($text, 'Створено: '.$created);
                 })
@@ -201,12 +207,18 @@ class CloudflareAbusePollTest extends TestCase
         $this->mock(TelegramNotifier::class, function ($mock): void {
             $mock->shouldReceive('send')
                 ->once()
-                ->withArgs(fn ($settings, string $text) => str_contains($text, 'Джерело: компанія · Netcraft'))
+                ->withArgs(fn ($settings, string $text) => str_contains($text, 'Джерело: компанія · Netcraft')
+                    && str_contains($text, 'Автоматично заархівується через 3 хв, щоб хостер не вимкнув origin.'))
                 ->andReturn(true);
         });
 
         $stats = app(CloudflareAbusePollService::class)->poll();
         $this->assertSame(1, $stats['notified']);
+        Queue::assertPushed(
+            ArchiveCfAbuseOfferJob::class,
+            fn (ArchiveCfAbuseOfferJob $job) => $job->offerId === $offer->id,
+        );
+        Queue::assertNotPushed(SwitchOfferCloudflareJob::class);
 
         $row = CloudflareAbuseReport::query()->where('cf_report_id', 'rep-netcraft')->first();
         $this->assertNotNull($row);
@@ -295,18 +307,38 @@ class CloudflareAbusePollTest extends TestCase
         $this->assertNotNull(CloudflareAbuseReport::query()->where('cf_report_id', 'rep-b')->value('notified_at'));
     }
 
-    public function test_auto_archive_job_does_not_archive_while_disabled(): void
+    public function test_auto_archive_job_skips_anonymous_offer(): void
     {
         Queue::fake();
 
         [$offer] = $this->liveOfferWithTelegram('auto-archive.live');
-        $offer->forceFill(['cf_abuse_at' => now()->subMinutes(3)])->save();
+        $offer->forceFill([
+            'cf_abuse_at' => now()->subMinutes(3),
+            'cf_abuse_reporter' => 'анонім',
+        ])->save();
 
         (new ArchiveCfAbuseOfferJob($offer->id))->handle(app(CloudflareAbusePollService::class));
 
         $this->assertSame('deployed', $offer->fresh()->status);
         $this->assertNull($offer->fresh()->archive_reason);
         Queue::assertNotPushed(ArchiveOfferJob::class);
+    }
+
+    public function test_auto_archive_job_archives_company_offer(): void
+    {
+        Queue::fake();
+
+        [$offer] = $this->liveOfferWithTelegram('company-archive.live');
+        $offer->forceFill([
+            'cf_abuse_at' => now()->subMinutes(3),
+            'cf_abuse_reporter' => 'Netcraft',
+        ])->save();
+
+        (new ArchiveCfAbuseOfferJob($offer->id))->handle(app(CloudflareAbusePollService::class));
+
+        $this->assertSame('archiving', $offer->fresh()->status);
+        $this->assertSame(Offer::ARCHIVE_REASON_CF_ABUSE, $offer->fresh()->archive_reason);
+        Queue::assertPushed(ArchiveOfferJob::class, fn (ArchiveOfferJob $job) => $job->offerId === $offer->id);
     }
 
     public function test_auto_archive_job_skips_already_archived_offer(): void
@@ -324,12 +356,15 @@ class CloudflareAbusePollTest extends TestCase
         Queue::assertNothingPushed();
     }
 
-    public function test_poll_does_not_auto_archive_abused_offers(): void
+    public function test_poll_does_not_auto_archive_anonymous_leftovers(): void
     {
         Queue::fake();
 
         [$offer] = $this->liveOfferWithTelegram('due-archive.live');
-        $offer->forceFill(['cf_abuse_at' => now()->subMinutes(4)])->save();
+        $offer->forceFill([
+            'cf_abuse_at' => now()->subMinutes(4),
+            'cf_abuse_reporter' => 'анонім',
+        ])->save();
 
         Http::fake($this->cfReportsFake('acct1', []));
 
@@ -343,6 +378,89 @@ class CloudflareAbusePollTest extends TestCase
         $this->assertSame('deployed', $offer->fresh()->status);
         Queue::assertNotPushed(ArchiveOfferJob::class);
         Queue::assertNotPushed(ArchiveCfAbuseOfferJob::class);
+    }
+
+    public function test_poll_auto_archives_due_company_reports(): void
+    {
+        Queue::fake();
+
+        [$offer] = $this->liveOfferWithTelegram('due-company.live');
+        $offer->forceFill([
+            'cf_abuse_at' => now()->subMinutes(4),
+            'cf_abuse_reporter' => 'Netcraft',
+        ])->save();
+
+        Http::fake($this->cfReportsFake('acct1', []));
+
+        $this->mock(TelegramNotifier::class, function ($mock): void {
+            $mock->shouldReceive('send')->never();
+        });
+
+        $stats = app(CloudflareAbusePollService::class)->poll();
+
+        $this->assertSame(1, $stats['archived']);
+        $this->assertSame('archiving', $offer->fresh()->status);
+        $this->assertSame(Offer::ARCHIVE_REASON_CF_ABUSE, $offer->fresh()->archive_reason);
+        Queue::assertPushed(ArchiveOfferJob::class, fn (ArchiveOfferJob $job) => $job->offerId === $offer->id);
+    }
+
+    public function test_anonymous_phish_switches_spare_cloudflare_and_moves_origin(): void
+    {
+        Bus::fake();
+
+        [$offer] = $this->liveOfferWithTelegram('anon-remap.live');
+        $from = $this->origin('10.20.0.1');
+        $to = $this->origin('10.20.0.2');
+        $offer->forceFill([
+            'cloudflare_account_id' => 'acct1',
+            'deploy_panel_name' => $from->host,
+            'infra_meta' => ['deploy_host' => $from->host],
+        ])->save();
+
+        $spare = CloudflareAccount::query()->create([
+            'name' => 'joanna',
+            'api_token' => 'spare-token',
+            'account_id' => 'spareacctspareacctspareacctspare',
+            'is_active' => true,
+        ]);
+
+        Http::fake([
+            ...$this->cfReportsFake('acct1', [
+                ['id' => 'rep-anon-remap', 'domain' => 'anon-remap.live', 'type' => 'PHISH', 'status' => 'accepted'],
+            ]),
+            ...$this->cfReportsFake('spareacctspareacctspareacctspare', []),
+        ]);
+
+        $this->mock(TelegramNotifier::class, function ($mock): void {
+            $mock->shouldReceive('send')
+                ->once()
+                ->withArgs(fn ($settings, string $text) => str_contains($text, 'Джерело: анонім')
+                    && str_contains($text, 'Анонімний abuse — змінили Cloudflare і сервер. Від вас дій не потрібно.'))
+                ->andReturn(true);
+        });
+
+        $stats = app(CloudflareAbusePollService::class)->poll();
+        $this->assertSame(1, $stats['notified']);
+
+        $fresh = $offer->fresh();
+        $this->assertSame('deployed', $fresh->status);
+        $this->assertSame($to->host, $fresh->deploy_panel_name);
+        $this->assertSame($to->host, $fresh->infra_meta['deploy_host'] ?? null);
+        $this->assertSame($from->host, $fresh->infra_meta['migrated_from'] ?? null);
+        $this->assertNotNull($fresh->cf_abuse_at);
+
+        Bus::assertChained([
+            DeployOfferJob::class,
+            RebindOfferDnsJob::class,
+        ]);
+        Bus::assertDispatched(PurgeOfferFromOriginJob::class, function (PurgeOfferFromOriginJob $job) use ($from) {
+            return $job->host === $from->host;
+        });
+        Bus::assertDispatched(
+            SwitchOfferCloudflareJob::class,
+            fn (SwitchOfferCloudflareJob $job) => $job->offerId === $offer->id && $job->target === 'spare:'.$spare->id,
+        );
+        Bus::assertNotDispatched(ArchiveCfAbuseOfferJob::class);
     }
 
     public function test_archived_offer_is_stored_without_telegram(): void
@@ -728,6 +846,19 @@ class CloudflareAbusePollTest extends TestCase
             'archived_at' => $status === 'archived' ? now() : null,
             'archive_reason' => $reason,
             'from_search_team' => false,
+        ]);
+    }
+
+    private function origin(string $host): OriginServer
+    {
+        return OriginServer::query()->create([
+            'host' => $host,
+            'port' => 22,
+            'username' => 'root',
+            'password' => 'secret',
+            'role' => OriginServer::ROLE_POOL,
+            'is_active' => true,
+            'health' => ['status' => 'ok'],
         ]);
     }
 

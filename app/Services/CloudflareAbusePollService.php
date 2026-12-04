@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Jobs\ArchiveCfAbuseOfferJob;
+use App\Jobs\SwitchOfferCloudflareJob;
 use App\Models\CloudflareAbuseReport;
 use App\Models\CloudflareAccount;
 use App\Models\Offer;
@@ -11,6 +12,7 @@ use App\Models\UserSetting;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
+use RuntimeException;
 
 class CloudflareAbusePollService
 {
@@ -19,8 +21,6 @@ class CloudflareAbusePollService
 
     public const AUTO_ARCHIVE_AFTER_MINUTES = 3;
 
-    public const AUTO_ARCHIVE_ENABLED = false;
-
     /** @var list<string> */
     private const INACTIVE_STATUSES = ['archived', 'archiving', 'purging', 'teardown_failed'];
 
@@ -28,6 +28,8 @@ class CloudflareAbusePollService
         private readonly CloudflareClient $cloudflare,
         private readonly TelegramNotifier $telegram,
         private readonly OfferTeardownService $teardown,
+        private readonly OriginPool $pool,
+        private readonly OriginEvacuationService $evacuation,
     ) {}
 
     /**
@@ -267,9 +269,18 @@ class CloudflareAbusePollService
             return;
         }
 
+        $firstMark = $offer->cf_abuse_at === null;
         $offer->forceFill($patch)->save();
-        if (self::AUTO_ARCHIVE_ENABLED && $offer->wasChanged('cf_abuse_at')) {
+
+        $kind = (string) ($reporter['kind'] ?? $offer->cfAbuseReporterKind() ?? 'anonymous');
+        if ($kind === 'company') {
             $this->scheduleAutoArchive($offer);
+
+            return;
+        }
+
+        if ($firstMark) {
+            $this->remapAnonymousOffer($offer);
         }
     }
 
@@ -296,10 +307,6 @@ class CloudflareAbusePollService
 
     public function archiveDueOffers(): int
     {
-        if (! self::AUTO_ARCHIVE_ENABLED) {
-            return 0;
-        }
-
         $cutoff = now()->subMinutes(self::AUTO_ARCHIVE_AFTER_MINUTES);
         $offers = Offer::query()
             ->with('user')
@@ -311,6 +318,9 @@ class CloudflareAbusePollService
 
         $archived = 0;
         foreach ($offers as $offer) {
+            if ($offer->cfAbuseReporterKind() !== 'company') {
+                continue;
+            }
             if ($this->archiveOfferNow($offer)) {
                 $archived++;
             }
@@ -321,12 +331,12 @@ class CloudflareAbusePollService
 
     public function archiveOfferNow(Offer $offer): bool
     {
-        if (! self::AUTO_ARCHIVE_ENABLED) {
+        $offer->refresh();
+        if (in_array($offer->status, self::INACTIVE_STATUSES, true)) {
             return false;
         }
 
-        $offer->refresh();
-        if (in_array($offer->status, self::INACTIVE_STATUSES, true)) {
+        if ($offer->cfAbuseReporterKind() !== 'company') {
             return false;
         }
 
@@ -363,12 +373,140 @@ class CloudflareAbusePollService
 
     private function scheduleAutoArchive(Offer $offer): void
     {
-        if (! self::AUTO_ARCHIVE_ENABLED) {
+        ArchiveCfAbuseOfferJob::dispatch($offer->id)
+            ->delay(now()->addMinutes(self::AUTO_ARCHIVE_AFTER_MINUTES));
+    }
+
+    /**
+     * Competitor send-anon: hop onto another Cloudflare spare and another origin.
+     * Company / regulator reports still archive — they follow the domain.
+     */
+    private function remapAnonymousOffer(Offer $offer): void
+    {
+        $offer->refresh();
+        if (in_array($offer->status, self::INACTIVE_STATUSES, true)) {
             return;
         }
 
-        ArchiveCfAbuseOfferJob::dispatch($offer->id)
-            ->delay(now()->addMinutes(self::AUTO_ARCHIVE_AFTER_MINUTES));
+        $originHost = $this->queueAnonymousOriginMove($offer);
+        $offer = $offer->fresh() ?? $offer;
+        $cfTarget = $this->queueAnonymousCloudflareSwitch($offer);
+
+        Log::info('cf_abuse.anonymous_remap', [
+            'offer_id' => $offer->id,
+            'domain' => $offer->domain,
+            'cloudflare' => $cfTarget,
+            'origin' => $originHost,
+        ]);
+    }
+
+    private function queueAnonymousOriginMove(Offer $offer): ?string
+    {
+        $from = $this->pool->boundHost($offer);
+
+        try {
+            $target = $this->pool->allocate($offer, $from !== '' ? $from : null);
+        } catch (RuntimeException $e) {
+            Log::warning('cf_abuse.anonymous_no_origin', [
+                'offer_id' => $offer->id,
+                'domain' => $offer->domain,
+                'error' => $e->getMessage(),
+            ]);
+
+            return null;
+        }
+
+        $to = trim((string) $target->host);
+        if ($to === '' || strcasecmp($to, $from) === 0) {
+            return null;
+        }
+
+        try {
+            $this->evacuation->moveOffersTo(collect([$offer]), $target);
+        } catch (\Throwable $e) {
+            Log::warning('cf_abuse.anonymous_origin_failed', [
+                'offer_id' => $offer->id,
+                'domain' => $offer->domain,
+                'from' => $from,
+                'to' => $to,
+                'error' => $e->getMessage(),
+            ]);
+
+            return null;
+        }
+
+        return $to;
+    }
+
+    private function queueAnonymousCloudflareSwitch(Offer $offer): ?string
+    {
+        $target = $this->pickSpareCloudflareTarget($offer);
+        if ($target === null) {
+            Log::warning('cf_abuse.anonymous_no_cloudflare', [
+                'offer_id' => $offer->id,
+                'domain' => $offer->domain,
+            ]);
+
+            return null;
+        }
+
+        try {
+            SwitchOfferCloudflareJob::dispatch($offer->id, $target);
+        } catch (\Throwable $e) {
+            Log::warning('cf_abuse.anonymous_cloudflare_failed', [
+                'offer_id' => $offer->id,
+                'domain' => $offer->domain,
+                'target' => $target,
+                'error' => $e->getMessage(),
+            ]);
+
+            return null;
+        }
+
+        return $target;
+    }
+
+    private function pickSpareCloudflareTarget(Offer $offer): ?string
+    {
+        $currentAccountId = trim((string) ($offer->cloudflare_account_id ?? ''));
+        $counts = CloudflareAccount::offerCountsByAccountId();
+
+        $best = CloudflareAccount::query()
+            ->where('is_active', true)
+            ->orderBy('id')
+            ->get()
+            ->filter(function (CloudflareAccount $account) use ($currentAccountId) {
+                if (! $account->isUsable()) {
+                    return false;
+                }
+
+                $accountId = trim((string) $account->account_id);
+                if ($accountId === '') {
+                    return false;
+                }
+
+                return $currentAccountId === '' || ! hash_equals($currentAccountId, $accountId);
+            })
+            ->sortBy(function (CloudflareAccount $account) use ($counts) {
+                $accountId = trim((string) $account->account_id);
+
+                return sprintf('%010d-%010d', (int) ($counts[$accountId] ?? 0), (int) $account->id);
+            })
+            ->first();
+
+        if ($best instanceof CloudflareAccount) {
+            return 'spare:'.$best->id;
+        }
+
+        $offer->loadMissing('user.settings');
+        $backup = $offer->user?->settings?->cloudflareSlotCredentials('backup');
+        $backupId = trim((string) ($backup['account_id'] ?? ''));
+        $backupToken = trim((string) ($backup['token'] ?? ''));
+        if ($backupToken !== '' && $backupId !== '' && ($currentAccountId === '' || ! hash_equals($currentAccountId, $backupId))) {
+            return 'backup';
+        }
+
+        return null;
     }
 
     private function offerAlreadyNotified(Offer $offer, CloudflareAbuseReport $row): bool
@@ -535,9 +673,18 @@ class CloudflareAbusePollService
             $templateLine,
             $created !== null ? 'Створено: '.$created : null,
             '',
-            'Архів лише вручну в панелі.',
+            $this->telegramActionLine($row),
             $url,
         ], static fn ($line) => $line !== null));
+    }
+
+    private function telegramActionLine(CloudflareAbuseReport $row): string
+    {
+        if (($row->reporter_kind ?: 'anonymous') === 'company') {
+            return 'Автоматично заархівується через '.self::AUTO_ARCHIVE_AFTER_MINUTES.' хв, щоб хостер не вимкнув origin.';
+        }
+
+        return 'Анонімний abuse — змінили Cloudflare і сервер. Від вас дій не потрібно.';
     }
 
     private function logForbiddenOnce(string $accountId, string $name, int $status): void
