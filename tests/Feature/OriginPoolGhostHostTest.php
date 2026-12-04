@@ -137,8 +137,8 @@ class OriginPoolGhostHostTest extends TestCase
 
         $restored = (new OfferRestoreService($generator, $provisioner))->restore($offer, $user);
 
-        $this->assertNull($restored->deploy_panel_name);
-        $this->assertArrayNotHasKey('deploy_host', $restored->infra_meta ?? []);
+        $this->assertSame('10.9.0.3', $restored->deploy_panel_name);
+        $this->assertSame('10.9.0.3', $restored->infra_meta['deploy_host'] ?? null);
         $this->assertSame('unchecked', $restored->availability_status);
     }
 

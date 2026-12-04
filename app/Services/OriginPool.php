@@ -155,9 +155,21 @@ class OriginPool
     /**
      * Pick a pool server for this offer (brand anti-affinity, then least loaded).
      */
-    public function allocate(?Offer $offer = null): OriginServer
+    public function allocate(?Offer $offer = null, OriginServer|string|null $exclude = null): OriginServer
     {
         $candidates = $this->candidates();
+
+        if ($exclude !== null) {
+            $excludeHost = $this->sync->normalizeHost(
+                $exclude instanceof OriginServer ? (string) $exclude->host : (string) $exclude,
+            );
+            if ($excludeHost !== '') {
+                $candidates = array_values(array_filter(
+                    $candidates,
+                    fn (array $row) => $this->sync->normalizeHost((string) $row['server']->host) !== $excludeHost,
+                ));
+            }
+        }
 
         if ($candidates === []) {
             throw new RuntimeException(

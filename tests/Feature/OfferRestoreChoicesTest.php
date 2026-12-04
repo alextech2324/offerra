@@ -137,6 +137,58 @@ class OfferRestoreChoicesTest extends TestCase
         $this->assertNull($offer->archive_reason);
     }
 
+    public function test_restore_clears_cf_abuse_and_can_use_backup_cloudflare(): void
+    {
+        [$user, $offer] = $this->restoreFixture('abuse-restore.live', 'default', 'IT');
+        $offer->forceFill([
+            'cf_abuse_at' => now()->subMinutes(10),
+            'cf_abuse_reporter' => 'Netcraft',
+            'cloudflare_api_token' => 'old-primary',
+            'cloudflare_account_id' => 'primary-acc',
+            'cloudflare_account_name' => 'Primary CF',
+        ])->save();
+
+        OriginServer::query()->create([
+            'host' => '10.9.0.9',
+            'port' => 22,
+            'username' => 'root',
+            'password' => 'secret',
+            'role' => OriginServer::ROLE_POOL,
+            'is_active' => true,
+            'health' => ['status' => 'ok'],
+        ]);
+
+        $generator = Mockery::mock(OfferGenerator::class);
+        $generator->shouldReceive('rebuildLocalFolder')->once();
+        $provisioner = Mockery::mock(InfrastructureProvisioner::class);
+        $provisioner->shouldReceive('resolveCloudflareSwitchTarget')
+            ->once()
+            ->andReturn([
+                'creds' => [
+                    'token' => 'backup-token',
+                    'account_id' => 'backup-acc',
+                    'name' => 'Backup CF',
+                ],
+                'slot' => 'backup',
+                'pool_id' => null,
+            ]);
+        $provisioner->shouldReceive('enqueue')->once();
+
+        $restored = (new OfferRestoreService($generator, $provisioner))->restore($offer, $user, [
+            'cloudflare_slot' => 'backup',
+            'avoid_host' => '10.9.0.8',
+        ]);
+
+        $this->assertNull($restored->cf_abuse_at);
+        $this->assertNull($restored->cf_abuse_reporter);
+        $this->assertSame('backup-token', $restored->cloudflare_api_token);
+        $this->assertSame('backup-acc', $restored->cloudflare_account_id);
+        $this->assertSame('Backup CF', $restored->cloudflare_account_name);
+        $this->assertSame('backup', $restored->infra_meta['cloudflare_slot'] ?? null);
+        $this->assertSame('10.9.0.9', $restored->deploy_panel_name);
+        $this->assertSame('10.9.0.9', $restored->infra_meta['deploy_host'] ?? null);
+    }
+
     /**
      * @return array{0: User, 1: Offer}
      */

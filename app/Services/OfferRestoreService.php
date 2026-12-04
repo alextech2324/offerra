@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\GeoMinDeposit;
 use App\Models\Offer;
 use App\Models\User;
+use App\Models\UserSetting;
 use App\Support\InfrastructureOptions;
 use App\Support\MarketOptions;
 use Illuminate\Support\Facades\Log;
@@ -18,7 +19,7 @@ class OfferRestoreService
     ) {}
 
     /**
-     * @param  array{template?: string, geo?: string}  $overrides
+     * @param  array{template?: string, geo?: string, cloudflare_slot?: string, avoid_host?: string}  $overrides
      */
     public function restore(Offer $offer, User $initiatedBy, array $overrides = []): Offer
     {
@@ -55,10 +56,16 @@ class OfferRestoreService
             );
         }
 
+        $pool = app(OriginPool::class);
+        $avoidHost = trim((string) ($overrides['avoid_host'] ?? ''));
+        if ($avoidHost === '') {
+            $avoidHost = $pool->boundHost($offer);
+        }
+
         $this->applyRestoreChoices($offer, $overrides);
 
         // Drop the old origin pin before rebuild so restore cannot SSH a deleted IP.
-        app(OriginPool::class)->unbind($offer);
+        $pool->unbind($offer);
 
         // Rebuild while still archived so a failure keeps the offer in the archive list.
         $this->generator->rebuildLocalFolder($offer->fresh());
@@ -67,6 +74,7 @@ class OfferRestoreService
 
         // Fresh infra progress — archive deleted origin/CF zone; do not trust old "done" flags.
         $meta = ['options' => $options];
+        $this->applyCloudflareSlot($offer, $settings, $overrides, $meta);
 
         $offer->update([
             'status' => 'generated',
@@ -87,6 +95,8 @@ class OfferRestoreService
             'availability_error' => null,
             'availability_checked_at' => null,
             'availability_fail_streak' => 0,
+            'cf_abuse_at' => null,
+            'cf_abuse_reporter' => null,
             'registrar_hold' => false,
             'registrar_unverified' => false,
             'registrar_disabled' => false,
@@ -102,7 +112,9 @@ class OfferRestoreService
             'google_index_canonical' => null,
         ]);
 
-        $this->provisioner->enqueue($offer->fresh());
+        $fresh = $offer->fresh();
+        $this->bindRestoredOrigin($pool, $fresh, $avoidHost);
+        $this->provisioner->enqueue($fresh->fresh());
 
         Log::info('Offer restored from archive', [
             'offer_id' => $offer->id,
@@ -114,9 +126,58 @@ class OfferRestoreService
     }
 
     /**
+     * @param  array{template?: string, geo?: string, cloudflare_slot?: string, avoid_host?: string}  $overrides
+     * @param  array<string, mixed>  $meta
+     */
+    private function applyCloudflareSlot(Offer $offer, UserSetting $settings, array $overrides, array &$meta): void
+    {
+        $slot = trim((string) ($overrides['cloudflare_slot'] ?? ''));
+        if ($slot !== 'backup') {
+            return;
+        }
+
+        $resolved = $this->provisioner->resolveCloudflareSwitchTarget($settings, 'backup');
+        $meta['cloudflare_slot'] = $resolved['slot'];
+        if ($resolved['pool_id'] !== null) {
+            $meta['cloudflare_pool_id'] = $resolved['pool_id'];
+        } else {
+            unset($meta['cloudflare_pool_id']);
+        }
+
+        $offer->forceFill([
+            'cloudflare_api_token' => $resolved['creds']['token'],
+            'cloudflare_account_id' => $resolved['creds']['account_id'] !== '' ? $resolved['creds']['account_id'] : null,
+            'cloudflare_account_name' => $resolved['creds']['name'] !== '' ? $resolved['creds']['name'] : null,
+        ])->save();
+    }
+
+    private function bindRestoredOrigin(OriginPool $pool, Offer $offer, string $avoidHost): void
+    {
+        $exclude = $avoidHost !== '' ? $pool->serverForHost($avoidHost) : null;
+
+        try {
+            $server = $pool->allocate($offer, $exclude);
+        } catch (RuntimeException $e) {
+            if ($exclude === null) {
+                throw $e;
+            }
+
+            Log::warning('Offer restore fell back to previous origin pool host', [
+                'offer_id' => $offer->id,
+                'domain' => $offer->domain,
+                'avoid_host' => $avoidHost,
+                'error' => $e->getMessage(),
+            ]);
+            $server = $pool->allocate($offer);
+        }
+
+        $pool->bind($offer, $server);
+    }
+
+    /**
      * Apply optional template / GEO before rebuildLocalFolder, while still archived.
      *
-     * @param  array{template?: string, geo?: string}  $overrides
+     * @param  array{template?: string, geo?: string, cloudflare_slot?: string, avoid_host?: string}  $overrides
      */
     private function applyRestoreChoices(Offer $offer, array $overrides): void
     {
