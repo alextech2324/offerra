@@ -19,6 +19,8 @@ class CloudflareAbusePollService
 
     public const AUTO_ARCHIVE_AFTER_MINUTES = 3;
 
+    public const AUTO_ARCHIVE_ENABLED = false;
+
     /** @var list<string> */
     private const INACTIVE_STATUSES = ['archived', 'archiving', 'purging', 'teardown_failed'];
 
@@ -265,9 +267,8 @@ class CloudflareAbusePollService
             return;
         }
 
-        $wasNew = $offer->cf_abuse_at === null;
         $offer->forceFill($patch)->save();
-        if ($wasNew) {
+        if (self::AUTO_ARCHIVE_ENABLED && $offer->wasChanged('cf_abuse_at')) {
             $this->scheduleAutoArchive($offer);
         }
     }
@@ -295,6 +296,10 @@ class CloudflareAbusePollService
 
     public function archiveDueOffers(): int
     {
+        if (! self::AUTO_ARCHIVE_ENABLED) {
+            return 0;
+        }
+
         $cutoff = now()->subMinutes(self::AUTO_ARCHIVE_AFTER_MINUTES);
         $offers = Offer::query()
             ->with('user')
@@ -316,6 +321,10 @@ class CloudflareAbusePollService
 
     public function archiveOfferNow(Offer $offer): bool
     {
+        if (! self::AUTO_ARCHIVE_ENABLED) {
+            return false;
+        }
+
         $offer->refresh();
         if (in_array($offer->status, self::INACTIVE_STATUSES, true)) {
             return false;
@@ -354,6 +363,10 @@ class CloudflareAbusePollService
 
     private function scheduleAutoArchive(Offer $offer): void
     {
+        if (! self::AUTO_ARCHIVE_ENABLED) {
+            return;
+        }
+
         ArchiveCfAbuseOfferJob::dispatch($offer->id)
             ->delay(now()->addMinutes(self::AUTO_ARCHIVE_AFTER_MINUTES));
     }
@@ -522,7 +535,7 @@ class CloudflareAbusePollService
             $templateLine,
             $created !== null ? 'Створено: '.$created : null,
             '',
-            'Автоматично заархівується через '.self::AUTO_ARCHIVE_AFTER_MINUTES.' хв, щоб хостер не вимкнув origin.',
+            'Архів лише вручну в панелі.',
             $url,
         ], static fn ($line) => $line !== null));
     }

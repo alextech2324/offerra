@@ -125,7 +125,7 @@ class CloudflareAbusePollTest extends TestCase
                         && str_contains($text, (string) $user?->email)
                         && str_contains($text, 'GEO: IT / it')
                         && str_contains($text, 'Шаблон: default')
-                        && str_contains($text, 'Автоматично заархівується через 3 хв')
+                        && str_contains($text, 'Архів лише вручну в панелі.')
                         && $created !== null
                         && str_contains($text, 'Створено: '.$created);
                 })
@@ -151,15 +151,7 @@ class CloudflareAbusePollTest extends TestCase
         $this->assertNotNull($offer->fresh()->cf_abuse_at);
         $this->assertSame('анонім', $offer->fresh()->cf_abuse_reporter);
         $this->assertSame('deployed', $offer->fresh()->status);
-        Queue::assertPushed(ArchiveCfAbuseOfferJob::class, function (ArchiveCfAbuseOfferJob $job) use ($offer) {
-            if ($job->offerId !== $offer->id || $job->delay === null) {
-                return false;
-            }
-
-            $seconds = $job->delay->getTimestamp() - now()->getTimestamp();
-
-            return $seconds >= 170 && $seconds <= 190;
-        });
+        Queue::assertNotPushed(ArchiveCfAbuseOfferJob::class);
         Queue::assertNotPushed(ArchiveOfferJob::class);
     }
 
@@ -302,7 +294,7 @@ class CloudflareAbusePollTest extends TestCase
         $this->assertNotNull(CloudflareAbuseReport::query()->where('cf_report_id', 'rep-b')->value('notified_at'));
     }
 
-    public function test_auto_archive_job_archives_live_abused_offer(): void
+    public function test_auto_archive_job_does_not_archive_while_disabled(): void
     {
         Queue::fake();
 
@@ -311,9 +303,9 @@ class CloudflareAbusePollTest extends TestCase
 
         (new ArchiveCfAbuseOfferJob($offer->id))->handle(app(CloudflareAbusePollService::class));
 
-        $this->assertSame('archiving', $offer->fresh()->status);
-        $this->assertSame(Offer::ARCHIVE_REASON_CF_ABUSE, $offer->fresh()->archive_reason);
-        Queue::assertPushed(ArchiveOfferJob::class, fn (ArchiveOfferJob $job) => $job->offerId === $offer->id);
+        $this->assertSame('deployed', $offer->fresh()->status);
+        $this->assertNull($offer->fresh()->archive_reason);
+        Queue::assertNotPushed(ArchiveOfferJob::class);
     }
 
     public function test_auto_archive_job_skips_already_archived_offer(): void
@@ -331,7 +323,7 @@ class CloudflareAbusePollTest extends TestCase
         Queue::assertNothingPushed();
     }
 
-    public function test_poll_archives_offers_whose_abuse_is_older_than_three_minutes(): void
+    public function test_poll_does_not_auto_archive_abused_offers(): void
     {
         Queue::fake();
 
@@ -346,10 +338,10 @@ class CloudflareAbusePollTest extends TestCase
 
         $stats = app(CloudflareAbusePollService::class)->poll();
 
-        $this->assertSame(1, $stats['archived']);
-        $this->assertSame('archiving', $offer->fresh()->status);
-        $this->assertSame(Offer::ARCHIVE_REASON_CF_ABUSE, $offer->fresh()->archive_reason);
-        Queue::assertPushed(ArchiveOfferJob::class, fn (ArchiveOfferJob $job) => $job->offerId === $offer->id);
+        $this->assertSame(0, $stats['archived']);
+        $this->assertSame('deployed', $offer->fresh()->status);
+        Queue::assertNotPushed(ArchiveOfferJob::class);
+        Queue::assertNotPushed(ArchiveCfAbuseOfferJob::class);
     }
 
     public function test_archived_offer_is_stored_without_telegram(): void

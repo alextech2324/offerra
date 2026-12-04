@@ -1585,7 +1585,7 @@ export default function OffersIndex({
                         <span className="availability-dot availability-dot--abuse" aria-hidden="true" />
                         <strong>{abuseCount}</strong>
                         {' '}
-                        оферів з Cloudflare abuse — автоархів через 3 хв, або зараз кнопкою.
+                        оферів з Cloudflare abuse — архів лише вручну.
                     </button>
                     <button
                         type="button"

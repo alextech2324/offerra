@@ -9,7 +9,7 @@ class PollCloudflareAbuse extends Command
 {
     protected $signature = 'cloudflare:poll-abuse';
 
-    protected $description = 'Poll Cloudflare incoming abuse reports, Telegram, then auto-archive after 3 minutes';
+    protected $description = 'Poll Cloudflare incoming abuse reports and Telegram the offer owner';
 
     public function handle(CloudflareAbusePollService $poller): int
     {
