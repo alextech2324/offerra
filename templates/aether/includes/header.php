@@ -93,7 +93,7 @@ $homeUrl = lang_path($lang, 'home');
         <a href="<?= e(lang_path($lang, 'product')) ?>"><?= e($nav['product']) ?></a>
         <a href="<?= e(lang_path($lang, 'faq')) ?>"><?= e($nav['faq']) ?></a>
         <a href="<?= e(lang_path($lang, 'contact')) ?>"><?= e($nav['contact']) ?></a>
-        <a class="btn-primary block" href="<?= e($homeUrl) ?>#lead-form"><?= e($nav['cta']) ?></a>
+        <a class="btn-primary block nav-drawer-cta" href="<?= e($homeUrl) ?>#lead-form"><?= e($nav['cta']) ?></a>
       </div>
     </div>
   </nav>
