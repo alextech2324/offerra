@@ -130,17 +130,32 @@ export default function OfferRestoreModal({
                                 </p>
                             </>
                         ) : (
-                            <select
-                                id="restore-geo"
-                                value={data.geo}
-                                onChange={(event) => setData('geo', event.target.value)}
-                            >
-                                {geoPresets.map((item) => (
-                                    <option key={item.code} value={item.code}>
-                                        {item.code}{item.name ? ` — ${item.name}` : ''}
-                                    </option>
-                                ))}
-                            </select>
+                            <>
+                                <input
+                                    id="restore-geo"
+                                    type="text"
+                                    list="restore-geo-presets"
+                                    value={data.geo}
+                                    onChange={(event) => setData('geo', String(event.target.value || '').replace(/[^a-zA-Z]/g, '').toUpperCase().slice(0, 2))}
+                                    placeholder="IE, IT, XX…"
+                                    maxLength={2}
+                                    autoComplete="off"
+                                    required
+                                    style={{ textTransform: 'uppercase' }}
+                                />
+                                <datalist id="restore-geo-presets">
+                                    {geoPresets.map((item) => (
+                                        <option
+                                            key={item.code}
+                                            value={item.code}
+                                            label={`${item.code}${item.name ? ` — ${item.name}` : ''}`}
+                                        />
+                                    ))}
+                                </datalist>
+                                <p className="field-hint">
+                                    Можна вписати будь-який код з 2 літер, не лише зі списку.
+                                </p>
+                            </>
                         )}
                     </div>
 

@@ -24,7 +24,7 @@ function resolveMarket(geo, geoPresets, availableLanguages) {
         geo: code,
         lang,
         currency: preset?.currency || '',
-        phone: (preset?.phone || lang || '').toLowerCase(),
+        phone: (preset?.phone || code || lang || '').toLowerCase(),
     };
 }
 
@@ -135,7 +135,14 @@ export default function OfferEditModal({
         }));
     };
 
-    const onGeoChange = (code) => {
+    const onGeoChange = (raw) => {
+        const code = String(raw || '').replace(/[^a-zA-Z]/g, '').toUpperCase().slice(0, 2);
+
+        if (code.length < 2) {
+            setData((prev) => ({ ...prev, geo: code }));
+            return;
+        }
+
         const resolved = resolveMarket(code, geoPresets, availableLanguages);
         const remembered = lookupGeoDeposit(resolved.geo, geoMinDeposits);
         setData((prev) => {
@@ -305,17 +312,33 @@ export default function OfferEditModal({
                                     </p>
                                 </>
                             ) : (
-                                <select
-                                    id="edit-geo"
-                                    value={data.geo}
-                                    onChange={(event) => onGeoChange(event.target.value)}
-                                >
-                                    {geoPresets.map((item) => (
-                                        <option key={item.code} value={item.code}>
-                                            {item.code}{item.name ? ` — ${item.name}` : ''}
-                                        </option>
-                                    ))}
-                                </select>
+                                <>
+                                    <input
+                                        id="edit-geo"
+                                        type="text"
+                                        list="edit-geo-presets"
+                                        value={data.geo}
+                                        onChange={(event) => onGeoChange(event.target.value)}
+                                        onBlur={(event) => onGeoChange(event.target.value)}
+                                        placeholder="IE, IT, XX…"
+                                        maxLength={2}
+                                        autoComplete="off"
+                                        required
+                                        style={{ textTransform: 'uppercase' }}
+                                    />
+                                    <datalist id="edit-geo-presets">
+                                        {geoPresets.map((item) => (
+                                            <option
+                                                key={item.code}
+                                                value={item.code}
+                                                label={`${item.code}${item.name ? ` — ${item.name}` : ''}`}
+                                            />
+                                        ))}
+                                    </datalist>
+                                    <p className="field-hint">
+                                        Можна вписати будь-який код з 2 літер, не лише зі списку.
+                                    </p>
+                                </>
                             )}
                         </div>
                         <div className="field">
