@@ -183,18 +183,19 @@ class TemplateCatalog
             'default-pro' => 'Default Pro',
             'navora' => 'Navora',
             'syntra' => 'Syntra',
+            'aether' => 'Aether',
             default => $templateId,
         };
     }
 
     /**
-     * Dictionary-i18n ML landers (Vespera, Fortis, Bluegrove, Syntra): one tree, lang/*.php packs.
+     * Dictionary-i18n ML landers (Vespera, Fortis, Bluegrove, Syntra, Aether): one tree, lang/*.php packs.
      *
      * @return list<string>
      */
     public static function dictionaryMlIds(): array
     {
-        return ['vespera', 'fortis', 'bluegrove', 'syntra'];
+        return ['vespera', 'fortis', 'bluegrove', 'syntra', 'aether'];
     }
 
     public static function isDictionaryMl(string $templateId): bool

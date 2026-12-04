@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Aether">
+  <defs>
+    <linearGradient id="aether-bg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#07081a"/>
+      <stop offset="1" stop-color="#12103a"/>
+    </linearGradient>
+    <linearGradient id="aether-line" x1="12" y1="50" x2="52" y2="12" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#67e8f9"/>
+      <stop offset="1" stop-color="#a78bfa"/>
+    </linearGradient>
+    <filter id="aether-glow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="1.5" result="b"/>
+      <feMerge>
+        <feMergeNode in="b"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#aether-bg)"/>
+  <rect x=".8" y=".8" width="62.4" height="62.4" rx="15.2" fill="none" stroke="#67e8f9" stroke-opacity=".35"/>
+  <g filter="url(#aether-glow)" fill="none">
+    <circle cx="32" cy="32" r="18" stroke="url(#aether-line)" stroke-width="1.4" opacity=".9"/>
+    <circle cx="32" cy="32" r="11" stroke="#a78bfa" stroke-width="1.1" opacity=".75"/>
+    <path d="M32 14 L38 32 L32 50 L26 32 Z" stroke="url(#aether-line)" stroke-width="1.8" stroke-linejoin="round"/>
+    <circle cx="32" cy="32" r="3.2" fill="#67e8f9" stroke="none"/>
+    <circle cx="32" cy="14" r="2.2" fill="#f472b6" stroke="none"/>
+    <circle cx="47" cy="39" r="1.6" fill="#67e8f9" stroke="none"/>
+    <circle cx="17" cy="39" r="1.6" fill="#c4b5fd" stroke="none"/>
+  </g>
+</svg>

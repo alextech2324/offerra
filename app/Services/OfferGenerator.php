@@ -430,7 +430,9 @@ class OfferGenerator
         }
 
         if (TemplateCatalog::isDictionaryMl($template)) {
-            $css = $template === 'vespera' ? 'assets/css/global.css' : 'assets/css/'.$template.'.css';
+            $css = in_array($template, ['vespera', 'aether'], true)
+                ? 'assets/css/global.css'
+                : 'assets/css/'.$template.'.css';
             $paths = [
                 'index.php',
                 'templates/home.php',
@@ -455,7 +457,7 @@ class OfferGenerator
                 'integration/FormToken.php',
                 'integration/LeadProcessor.php',
             ];
-            if ($template === 'vespera') {
+            if (in_array($template, ['vespera', 'aether'], true)) {
                 $paths[] = 'assets/img/ai-head.jpg';
             } else {
                 $paths[] = 'assets/js/'.$template.'.js';
