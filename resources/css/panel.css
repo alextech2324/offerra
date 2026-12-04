@@ -2564,6 +2564,18 @@ tr:last-child td { border-bottom: none; }
   white-space: nowrap;
 }
 
+button.cf-abuse-source--button {
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.68rem;
+  font-weight: 650;
+}
+
+button.cf-abuse-source--button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
 .cf-abuse-source--anonymous {
   color: #fdba74;
   border: 1px solid color-mix(in srgb, #f6821f 45%, transparent);

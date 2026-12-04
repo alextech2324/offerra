@@ -413,6 +413,20 @@ class Offer extends Model
         };
     }
 
+    public function clearCloudflareAbuseMark(): bool
+    {
+        if ($this->cf_abuse_at === null && $this->cf_abuse_reporter === null) {
+            return false;
+        }
+
+        $this->forceFill([
+            'cf_abuse_at' => null,
+            'cf_abuse_reporter' => null,
+        ])->save();
+
+        return true;
+    }
+
     public function cfAbuseReporterLabel(): ?string
     {
         $label = trim((string) ($this->cf_abuse_reporter ?? ''));

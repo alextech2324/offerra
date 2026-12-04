@@ -1039,8 +1039,14 @@ class OfferController extends Controller
 
         @set_time_limit(30);
 
+        $hadAbuse = $offer->cf_abuse_at !== null;
         $result = $probe->checkAndUpdate($offer, immediate: true);
         $status = $result['status'];
+
+        $clearedAbuse = false;
+        if ($hadAbuse && $status === 'ok') {
+            $clearedAbuse = $offer->fresh()?->clearCloudflareAbuseMark() ?? false;
+        }
 
         $message = match ($status) {
             'ok' => "{$offer->domain}: сайт відкривається",
@@ -1048,9 +1054,28 @@ class OfferController extends Controller
             default => "{$offer->domain}: ще не підтверджено",
         };
 
+        if ($clearedAbuse) {
+            $message .= '. Позначку CF abuse знято.';
+        }
+
         return redirect()
             ->back()
             ->with($status === 'ok' ? 'success' : 'warning', $message);
+    }
+
+    public function clearCfAbuse(Offer $offer): RedirectResponse
+    {
+        $this->authorizeOfferManagement($offer);
+
+        if (! $offer->clearCloudflareAbuseMark()) {
+            return redirect()
+                ->back()
+                ->with('warning', "{$offer->domain}: позначки CF abuse немає.");
+        }
+
+        return redirect()
+            ->back()
+            ->with('success', "{$offer->domain}: позначку CF abuse знято. Кружечок знову показує доступність.");
     }
 
     public function inspectIndex(Offer $offer, OfferGoogleIndexInspector $inspector): RedirectResponse

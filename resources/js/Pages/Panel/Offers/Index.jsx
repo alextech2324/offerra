@@ -318,20 +318,41 @@ function cfAbuseSourceLabel(offer) {
     return label || 'анонім';
 }
 
-function cfAbuseSourceBadge(offer) {
+function cfAbuseSourceBadge(offer, { onClear, busy = false } = {}) {
     const label = cfAbuseSourceLabel(offer);
     if (!label) {
         return null;
     }
 
     const kind = offer.cf_abuse_kind === 'company' ? 'company' : 'anonymous';
-    const title = kind === 'company'
+    const source = kind === 'company'
         ? `Скаргу подала компанія: ${label}`
         : 'Скаргу подав анонім (send-anon / без компанії)';
+    const title = typeof onClear === 'function'
+        ? `${source}\nКлік — зняти позначку (кружечок знову покаже доступність)`
+        : source;
+    const className = `cf-abuse-source cf-abuse-source--${kind}${typeof onClear === 'function' ? ' cf-abuse-source--button' : ''}`;
+    const text = kind === 'company' ? label : 'анонім';
+
+    if (typeof onClear === 'function') {
+        return (
+            <button
+                type="button"
+                className={className}
+                title={title}
+                aria-label={`Зняти позначку CF abuse (${text})`}
+                disabled={busy}
+                onClick={onClear}
+            >
+                {text}
+                <span aria-hidden="true"> ×</span>
+            </button>
+        );
+    }
 
     return (
-        <span className={`cf-abuse-source cf-abuse-source--${kind}`} title={title}>
-            {kind === 'company' ? label : 'анонім'}
+        <span className={className} title={title}>
+            {text}
         </span>
     );
 }
@@ -391,7 +412,9 @@ function availabilityDot(offer, { onClick, busy = false } = {}) {
         ? `Перевірено: ${offer.availability_checked_at}`
         : 'Ще не перевіряли';
     const error = offer.availability_error ? `\n${offer.availability_error}` : '';
-    const clickHint = '\nКлік — перевірити зараз';
+    const clickHint = offer.cf_abuse
+        ? '\nКлік — перевірити. Якщо сайт знову відкривається, кружечок зникне.'
+        : '\nКлік — перевірити зараз';
 
     let tone = 'unchecked';
     let title = checked;
@@ -724,6 +747,7 @@ export default function OffersIndex({
     const [scanningDown, setScanningDown] = useState(false);
     const [scanningAll, setScanningAll] = useState(false);
     const [archivingAbuse, setArchivingAbuse] = useState(false);
+    const [clearingAbuseId, setClearingAbuseId] = useState(null);
     const selectAllRef = useRef(null);
     const [brandQuery, setBrandQuery] = useState(filters.brand ?? '');
     const [domainQuery, setDomainQuery] = useState(filters.domain ?? '');
@@ -1323,6 +1347,23 @@ export default function OffersIndex({
         );
     };
 
+    const clearCfAbuse = (offer) => {
+        if (clearingAbuseId || !offer?.cf_abuse) {
+            return;
+        }
+        if (!window.confirm(
+            `Зняти позначку Cloudflare abuse для ${offer.domain}?\nКружечок знову показуватиме, чи сайт відкривається.`,
+        )) {
+            return;
+        }
+
+        setClearingAbuseId(offer.id);
+        router.post(route('offers.cf-abuse.clear', offer.id), {}, {
+            preserveScroll: true,
+            onFinish: () => setClearingAbuseId(null),
+        });
+    };
+
     const submitGsc = (offer) => {
         if (gscSubmitId) {
             return;
@@ -1429,6 +1470,17 @@ export default function OffersIndex({
                         aria-label="Редагувати оффер"
                     >
                         ✎
+                    </button>
+                )}
+                {canManageOffer(offer) && offer.cf_abuse && (
+                    <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        disabled={clearingAbuseId === offer.id}
+                        onClick={() => clearCfAbuse(offer)}
+                        title="Зняти позначку CF abuse — кружечок знову покаже доступність"
+                    >
+                        {clearingAbuseId === offer.id ? '…' : 'Зняти abuse'}
                     </button>
                 )}
                 {canManageOffer(offer) && offer.provision_infrastructure && offer.dns_status === 'pending' && (
@@ -2252,7 +2304,10 @@ export default function OffersIndex({
                                                         )}
                                                     </button>
                                                 </div>
-                                                {cfAbuseSourceBadge(offer)}
+                                                {cfAbuseSourceBadge(offer, {
+                                                    onClear: canManageOffer(offer) ? () => clearCfAbuse(offer) : undefined,
+                                                    busy: clearingAbuseId === offer.id,
+                                                })}
                                             </div>
                                         </td>
                                     )}
@@ -2439,7 +2494,10 @@ export default function OffersIndex({
                                             {copiedDomainId === offer.id ? '✓' : '⧉'}
                                         </button>
                                     </div>
-                                    {cfAbuseSourceBadge(offer)}
+                                    {cfAbuseSourceBadge(offer, {
+                                        onClear: canManageOffer(offer) ? () => clearCfAbuse(offer) : undefined,
+                                        busy: clearingAbuseId === offer.id,
+                                    })}
                                 </div>
                             </div>
                             <div className="offer-mobile-card__badges">

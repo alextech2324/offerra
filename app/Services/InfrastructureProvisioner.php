@@ -1262,6 +1262,8 @@ class InfrastructureProvisioner
                 'cloudflare_account_id' => $targetCreds['account_id'] !== '' ? $targetCreds['account_id'] : null,
                 'cloudflare_account_name' => $targetCreds['name'] !== '' ? $targetCreds['name'] : null,
                 'deploy_panel_name' => $serverIp,
+                'cf_abuse_at' => null,
+                'cf_abuse_reporter' => null,
             ]);
 
             if (($meta['dns'] ?? null) === 'done') {

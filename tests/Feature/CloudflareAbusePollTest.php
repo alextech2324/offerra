@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Models\UserSetting;
 use App\Services\CloudflareAbusePollService;
 use App\Services\CloudflareClient;
+use App\Services\OfferAvailabilityProbe;
 use App\Services\TelegramNotifier;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
@@ -510,6 +511,133 @@ class CloudflareAbusePollTest extends TestCase
 
         $this->assertSame('deployed', $offer->fresh()->status);
         Queue::assertNothingPushed();
+    }
+
+    public function test_owner_can_clear_cf_abuse_mark(): void
+    {
+        [$offer, $user] = $this->liveOfferWithTelegram('clear-abuse.live');
+        $offer->forceFill([
+            'cf_abuse_at' => now(),
+            'cf_abuse_reporter' => 'анонім',
+            'availability_status' => 'ok',
+        ])->save();
+
+        $this->actingAs($user)
+            ->from(route('offers.index'))
+            ->post(route('offers.cf-abuse.clear', $offer))
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $fresh = $offer->fresh();
+        $this->assertNull($fresh->cf_abuse_at);
+        $this->assertNull($fresh->cf_abuse_reporter);
+    }
+
+    public function test_regular_user_cannot_clear_someone_elses_cf_abuse_mark(): void
+    {
+        [$offer] = $this->liveOfferWithTelegram('not-mine-abuse.live');
+        $offer->forceFill(['cf_abuse_at' => now(), 'cf_abuse_reporter' => 'анонім'])->save();
+        $other = User::factory()->create();
+
+        $this->actingAs($other)
+            ->post(route('offers.cf-abuse.clear', $offer))
+            ->assertForbidden();
+
+        $this->assertNotNull($offer->fresh()->cf_abuse_at);
+    }
+
+    public function test_manual_availability_ok_clears_cf_abuse_mark(): void
+    {
+        [$offer, $user] = $this->liveOfferWithTelegram('probe-clears-abuse.live');
+        $offer->forceFill([
+            'cf_abuse_at' => now(),
+            'cf_abuse_reporter' => 'анонім',
+            'availability_status' => 'down',
+        ])->save();
+
+        $this->mock(OfferAvailabilityProbe::class, function ($mock) use ($offer): void {
+            $mock->shouldReceive('checkAndUpdate')
+                ->once()
+                ->andReturnUsing(function () use ($offer) {
+                    $offer->forceFill([
+                        'availability_status' => 'ok',
+                        'availability_error' => null,
+                        'availability_checked_at' => now(),
+                    ])->save();
+
+                    return ['status' => 'ok', 'error' => null, 'changed' => true];
+                });
+        });
+
+        $this->actingAs($user)
+            ->from(route('offers.index'))
+            ->post(route('offers.check-availability', $offer))
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $fresh = $offer->fresh();
+        $this->assertNull($fresh->cf_abuse_at);
+        $this->assertNull($fresh->cf_abuse_reporter);
+        $this->assertSame('ok', $fresh->availability_status);
+    }
+
+    public function test_manual_availability_down_keeps_cf_abuse_mark(): void
+    {
+        [$offer, $user] = $this->liveOfferWithTelegram('probe-keeps-abuse.live');
+        $offer->forceFill([
+            'cf_abuse_at' => now(),
+            'cf_abuse_reporter' => 'анонім',
+            'availability_status' => 'down',
+        ])->save();
+
+        $this->mock(OfferAvailabilityProbe::class, function ($mock) use ($offer): void {
+            $mock->shouldReceive('checkAndUpdate')
+                ->once()
+                ->andReturnUsing(function () use ($offer) {
+                    $offer->forceFill([
+                        'availability_status' => 'down',
+                        'availability_error' => 'Cloudflare phishing interstitial',
+                        'availability_checked_at' => now(),
+                    ])->save();
+
+                    return ['status' => 'down', 'error' => 'Cloudflare phishing interstitial', 'changed' => false];
+                });
+        });
+
+        $this->actingAs($user)
+            ->from(route('offers.index'))
+            ->post(route('offers.check-availability', $offer))
+            ->assertRedirect()
+            ->assertSessionHas('warning');
+
+        $fresh = $offer->fresh();
+        $this->assertNotNull($fresh->cf_abuse_at);
+        $this->assertSame('анонім', $fresh->cf_abuse_reporter);
+    }
+
+    public function test_cleared_cf_abuse_is_not_reapplied_for_the_same_report(): void
+    {
+        Queue::fake();
+        [$offer] = $this->liveOfferWithTelegram('once-phish.live');
+
+        Http::fake($this->cfReportsFake('acct1', [
+            ['id' => 'rep-once', 'domain' => 'once-phish.live', 'type' => 'PHISH', 'status' => 'accepted'],
+        ]));
+
+        $this->mock(TelegramNotifier::class, function ($mock): void {
+            $mock->shouldReceive('send')->once()->andReturn(true);
+        });
+
+        app(CloudflareAbusePollService::class)->poll();
+        $this->assertNotNull($offer->fresh()->cf_abuse_at);
+
+        $offer->fresh()->clearCloudflareAbuseMark();
+        $this->assertNull($offer->fresh()->cf_abuse_at);
+
+        $second = app(CloudflareAbusePollService::class)->poll();
+        $this->assertSame(0, $second['new']);
+        $this->assertSame(0, $second['notified']);
+        $this->assertNull($offer->fresh()->cf_abuse_at);
     }
 
     public function test_orange_filter_lists_only_cf_abuse_offers(): void
