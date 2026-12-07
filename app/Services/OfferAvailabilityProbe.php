@@ -251,6 +251,16 @@ class OfferAvailabilityProbe
             }
         }
 
+        try {
+            app(PhishingEscalationService::class)->onProbeResult($offer->fresh() ?? $offer);
+        } catch (\Throwable $e) {
+            Log::warning('phish_escalation.probe_hook_failed', [
+                'offer' => $offer->id,
+                'domain' => $offer->domain,
+                'error' => $e->getMessage(),
+            ]);
+        }
+
         return [
             'status' => $nextStatus,
             'error' => $error,

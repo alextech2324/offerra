@@ -3,6 +3,7 @@
 namespace Tests\Unit;
 
 use App\Jobs\DeployOfferJob;
+use App\Jobs\EvaluatePhishingEscalationJob;
 use App\Jobs\InspectOfferGoogleIndexJob;
 use App\Jobs\ProbeOfferAvailabilityJob;
 use App\Jobs\PurgeOfferFromOriginJob;
@@ -35,6 +36,7 @@ class BackgroundJobQueueTest extends TestCase
         $this->assertSame('gsc', (new ScanDownOffersJob)->queue);
         $this->assertSame('deploy', (new DeployOfferJob(1))->queue);
         $this->assertSame('dns', (new RecheckInfrastructureDnsJob(1))->queue);
+        $this->assertSame('dns', (new EvaluatePhishingEscalationJob(1))->queue);
         $this->assertSame('dns', (new SyncOfferRegistrarStatusJob(1))->queue);
         $this->assertSame('registrar-status:1', (new SyncOfferRegistrarStatusJob(1))->uniqueId());
         $this->assertSame('dns', (new RebindOfferDnsJob(1, '10.0.0.1'))->queue);

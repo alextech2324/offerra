@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Models\Offer;
 use App\Services\InfrastructureProvisioner;
+use App\Services\PhishingEscalationService;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -53,6 +54,16 @@ class SwitchOfferCloudflareJob implements ShouldBeUnique, ShouldQueue
                 $nsPending = ($offer->infra_meta['dynadot_ns'] ?? '') === 'pending';
                 RecheckInfrastructureDnsJob::dispatch($offer->id)
                     ->delay($nsPending ? now()->addMinutes(2) : now()->addSeconds(15));
+            }
+
+            try {
+                app(PhishingEscalationService::class)->watchAfterCloudflareSwitch($offer);
+            } catch (\Throwable $e) {
+                Log::warning('phish_escalation.watch_after_cf_failed', [
+                    'offer' => $this->offerId,
+                    'domain' => $offer->domain,
+                    'error' => $e->getMessage(),
+                ]);
             }
         } catch (\Throwable $e) {
             Log::error('Cloudflare account switch failed', [

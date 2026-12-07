@@ -30,6 +30,7 @@ class CloudflareAbusePollService
         private readonly OfferTeardownService $teardown,
         private readonly OriginPool $pool,
         private readonly OriginEvacuationService $evacuation,
+        private readonly PhishingEscalationService $phishEscalation,
     ) {}
 
     /**
@@ -390,7 +391,18 @@ class CloudflareAbusePollService
 
         $originHost = $this->queueAnonymousOriginMove($offer);
         $offer = $offer->fresh() ?? $offer;
-        $cfTarget = $this->queueAnonymousCloudflareSwitch($offer);
+
+        $cfTarget = null;
+        if ($this->phishEscalation->isActive($offer)) {
+            Log::info('cf_abuse.anonymous_skip_cf', [
+                'offer_id' => $offer->id,
+                'domain' => $offer->domain,
+                'stage' => $offer->infra_meta['phish_escalation'] ?? null,
+            ]);
+        } else {
+            $cfTarget = $this->queueAnonymousCloudflareSwitch($offer);
+            $this->phishEscalation->markCfQueued($offer, 'api_remap');
+        }
 
         Log::info('cf_abuse.anonymous_remap', [
             'offer_id' => $offer->id,

@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Jobs\ArchiveCfAbuseOfferJob;
 use App\Jobs\ArchiveOfferJob;
 use App\Jobs\DeployOfferJob;
+use App\Jobs\EvaluatePhishingEscalationJob;
 use App\Jobs\PurgeOfferFromOriginJob;
 use App\Jobs\RebindOfferDnsJob;
 use App\Jobs\SwitchOfferCloudflareJob;
@@ -448,6 +449,8 @@ class CloudflareAbusePollTest extends TestCase
         $this->assertSame($to->host, $fresh->infra_meta['deploy_host'] ?? null);
         $this->assertSame($from->host, $fresh->infra_meta['migrated_from'] ?? null);
         $this->assertNotNull($fresh->cf_abuse_at);
+        $this->assertSame('cf_queued', $fresh->infra_meta['phish_escalation'] ?? null);
+        $this->assertSame('api_remap', $fresh->infra_meta['phish_escalation_source'] ?? null);
 
         Bus::assertChained([
             DeployOfferJob::class,
@@ -461,6 +464,57 @@ class CloudflareAbusePollTest extends TestCase
             fn (SwitchOfferCloudflareJob $job) => $job->offerId === $offer->id && $job->target === 'spare:'.$spare->id,
         );
         Bus::assertNotDispatched(ArchiveCfAbuseOfferJob::class);
+        Bus::assertDispatched(EvaluatePhishingEscalationJob::class, fn (EvaluatePhishingEscalationJob $job) => $job->offerId === $offer->id);
+    }
+
+    public function test_anonymous_phish_skips_extra_cloudflare_when_probe_already_escalating(): void
+    {
+        Bus::fake();
+
+        [$offer] = $this->liveOfferWithTelegram('anon-skip-cf.live');
+        $from = $this->origin('10.21.0.1');
+        $to = $this->origin('10.21.0.2');
+        $offer->forceFill([
+            'cloudflare_account_id' => 'acct1',
+            'deploy_panel_name' => $from->host,
+            'infra_meta' => [
+                'deploy_host' => $from->host,
+                'phish_escalation' => 'cf_queued',
+                'phish_escalation_source' => 'probe',
+                'phish_escalation_due' => now()->addMinutes(12)->timestamp,
+            ],
+        ])->save();
+
+        CloudflareAccount::query()->create([
+            'name' => 'joanna',
+            'api_token' => 'spare-token',
+            'account_id' => 'spareacctspareacctspareacctsp01',
+            'is_active' => true,
+        ]);
+
+        Http::fake([
+            ...$this->cfReportsFake('acct1', [
+                ['id' => 'rep-anon-skip', 'domain' => 'anon-skip-cf.live', 'type' => 'PHISH', 'status' => 'accepted'],
+            ]),
+            ...$this->cfReportsFake('spareacctspareacctspareacctsp01', []),
+        ]);
+
+        $this->mock(TelegramNotifier::class, function ($mock): void {
+            $mock->shouldReceive('send')
+                ->once()
+                ->andReturn(true);
+        });
+
+        $stats = app(CloudflareAbusePollService::class)->poll();
+        $this->assertSame(1, $stats['notified']);
+
+        $fresh = $offer->fresh();
+        $this->assertSame($to->host, $fresh->infra_meta['deploy_host'] ?? null);
+        $this->assertSame('cf_queued', $fresh->infra_meta['phish_escalation'] ?? null);
+        $this->assertSame('probe', $fresh->infra_meta['phish_escalation_source'] ?? null);
+
+        Bus::assertNotDispatched(SwitchOfferCloudflareJob::class);
+        Bus::assertNotDispatched(EvaluatePhishingEscalationJob::class);
     }
 
     public function test_archived_offer_is_stored_without_telegram(): void
