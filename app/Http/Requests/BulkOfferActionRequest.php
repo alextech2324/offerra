@@ -42,8 +42,8 @@ class BulkOfferActionRequest extends FormRequest
             'ids.required' => 'Оберіть хоча б один оффер.',
             'ip.required_if' => 'Вкажіть IPv4 нового сервера.',
             'ip.ip' => 'IPv4 виглядає невалідним.',
-            'cloudflare_target.required_if' => 'Оберіть Cloudflare-акаунт: основний або запасний з пулу.',
-            'cloudflare_target.regex' => 'Оберіть основний CF власника або запасний з пулу адміна.',
+            'cloudflare_target.required_if' => 'Оберіть Cloudflare-акаунт зі списку.',
+            'cloudflare_target.regex' => 'Оберіть основний CF юзера або акаунт з пулу.',
             'target_host.required_if' => 'Оберіть origin-сервер.',
         ];
     }

@@ -452,6 +452,15 @@ a:hover { text-decoration: underline; }
   gap: 0.4rem;
 }
 
+.offer-cf-tried {
+  margin-top: 0.15rem;
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: var(--muted);
+  line-height: 1.25;
+  max-width: 14rem;
+}
+
 .offer-bulk-bar__rebind input {
   min-width: 12rem;
   font-size: 0.82rem;

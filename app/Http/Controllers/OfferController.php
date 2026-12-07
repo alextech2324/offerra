@@ -869,10 +869,7 @@ class OfferController extends Controller
         } elseif ($action === 'redeploy') {
             $parts[] = "Редеплой у черзі: {$queued}";
         } elseif ($action === 'switch_cloudflare') {
-            $label = $cloudflareTarget === 'primary'
-                ? 'основний CF власника'
-                : 'запасний CF';
-            $parts[] = "Перехід на {$label} у черзі: {$queued}";
+            $parts[] = 'Перехід на '.$this->cloudflareSwitchLabel($cloudflareTarget, $offers).' у черзі: '.$queued;
         } else {
             $parts[] = "A-запис → {$ip} у черзі: {$queued}";
         }
@@ -890,6 +887,35 @@ class OfferController extends Controller
         return redirect()
             ->back()
             ->with($level, implode(' · ', $parts));
+    }
+
+    /**
+     * Human label for the bulk CF switch flash — the actual account name, not «власник/запасний».
+     *
+     * @param  \Illuminate\Support\Collection<int, Offer>  $offers
+     */
+    private function cloudflareSwitchLabel(string $target, $offers): string
+    {
+        $target = trim($target);
+        if (preg_match('/^spare:(\d+)$/', $target, $match) === 1) {
+            return CloudflareAccount::panelNameById((int) $match[1]) ?? ('spare:'.$match[1]);
+        }
+
+        $names = $offers
+            ->map(function (Offer $offer) {
+                $name = trim((string) ($offer->user?->settings?->cloudflare_account_name ?? ''));
+
+                return $name !== '' ? $name : null;
+            })
+            ->filter()
+            ->unique()
+            ->values();
+
+        if ($names->count() === 1) {
+            return (string) $names->first();
+        }
+
+        return 'основний CF кожного офера';
     }
 
     public function provision(

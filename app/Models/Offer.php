@@ -275,6 +275,9 @@ class Offer extends Model
             'deploy_panel' => $this->deploy_panel_name,
             'cloudflare_account' => $this->panelCloudflareAccountName(),
             'cloudflare_slot' => $this->cloudflareSlotForPanel(),
+            'cloudflare_pool_id' => $this->panelCloudflarePoolId(),
+            'cloudflare_account_id' => $this->panelCloudflareAccountId(),
+            'cloudflare_tried' => $this->panelCloudflareTried(),
             'edge' => '',
             'edge_label' => '—',
             ...$this->ownerCloudflarePanelFields(),
@@ -349,6 +352,7 @@ class Offer extends Model
      *
      * @return array{
      *     owner_cf_primary_name: string,
+     *     owner_cf_primary_account_id: ?string,
      *     owner_has_cf_primary: bool
      * }
      */
@@ -358,22 +362,199 @@ class Offer extends Model
         $settings = $this->user?->settings;
 
         $primary = trim((string) ($settings?->cloudflare_account_name ?? ''));
+        $primaryId = trim((string) ($settings?->cloudflare_account_id ?? ''));
 
         return [
             'owner_cf_primary_name' => $primary !== '' ? $primary : 'Основний CF',
+            'owner_cf_primary_account_id' => $primaryId !== '' ? $primaryId : null,
             'owner_has_cf_primary' => (bool) $settings?->hasCloudflareSlot('primary'),
         ];
     }
 
+    /**
+     * Keep a short list of Cloudflare accounts this offer already sat on,
+     * so the panel can show “already tried” instead of only «запасний».
+     *
+     * @param  array<string, mixed>  $meta
+     * @return array<string, mixed>
+     */
+    public static function rememberCloudflareTried(
+        array $meta,
+        string $name,
+        string $accountId,
+        ?int $poolId,
+        string $slot,
+    ): array {
+        $name = trim($name);
+        $accountId = trim($accountId);
+        $poolId = $poolId !== null && $poolId > 0 ? $poolId : null;
+        $slot = trim($slot);
+
+        if ($name === '' && $accountId === '' && $poolId === null) {
+            return $meta;
+        }
+
+        $history = is_array($meta['cloudflare_tried'] ?? null) ? $meta['cloudflare_tried'] : [];
+        $history = array_values(array_filter($history, function ($row) use ($accountId, $poolId, $name): bool {
+            if (! is_array($row)) {
+                return false;
+            }
+
+            $rowId = trim((string) ($row['account_id'] ?? ''));
+            $rowPool = (int) ($row['pool_id'] ?? 0);
+            $rowName = trim((string) ($row['name'] ?? ''));
+
+            if ($accountId !== '' && $rowId !== '' && $rowId === $accountId) {
+                return false;
+            }
+
+            if ($poolId !== null && $rowPool === $poolId) {
+                return false;
+            }
+
+            if ($accountId === '' && $poolId === null && $name !== '' && strcasecmp($rowName, $name) === 0) {
+                return false;
+            }
+
+            return true;
+        }));
+
+        $entry = array_filter([
+            'name' => $name !== '' ? $name : null,
+            'account_id' => $accountId !== '' ? $accountId : null,
+            'pool_id' => $poolId,
+            'slot' => $slot !== '' ? $slot : null,
+        ], static fn ($value) => $value !== null && $value !== '');
+
+        $history[] = $entry;
+        $meta['cloudflare_tried'] = array_slice($history, -12);
+
+        return $meta;
+    }
+
+    private function panelCloudflarePoolId(): ?int
+    {
+        $meta = is_array($this->infra_meta) ? $this->infra_meta : [];
+        $poolId = (int) ($meta['cloudflare_pool_id'] ?? 0);
+
+        return $poolId > 0 ? $poolId : null;
+    }
+
+    private function panelCloudflareAccountId(): ?string
+    {
+        $id = trim((string) ($this->cloudflare_account_id ?? ''));
+
+        return $id !== '' ? $id : null;
+    }
+
+    /**
+     * @return list<array{name: string, account_id: ?string, pool_id: ?int}>
+     */
+    private function panelCloudflareTried(): array
+    {
+        $meta = is_array($this->infra_meta) ? $this->infra_meta : [];
+        $rows = is_array($meta['cloudflare_tried'] ?? null) ? $meta['cloudflare_tried'] : [];
+
+        $oldPoolId = (int) ($meta['cloudflare_old_pool_id'] ?? 0);
+        $oldSlot = (string) ($meta['cloudflare_old_slot'] ?? '');
+        if ($oldPoolId > 0 || in_array($oldSlot, ['backup', 'spare', 'primary'], true)) {
+            $rows[] = [
+                'name' => CloudflareAccount::panelNameById($oldPoolId) ?? '',
+                'account_id' => '',
+                'pool_id' => $oldPoolId > 0 ? $oldPoolId : null,
+                'slot' => $oldSlot,
+            ];
+        }
+
+        $currentAccountId = trim((string) ($this->cloudflare_account_id ?? ''));
+        $currentPoolId = (int) ($meta['cloudflare_pool_id'] ?? 0);
+        $currentName = mb_strtolower((string) ($this->panelCloudflareAccountName() ?? ''));
+
+        $out = [];
+        $seen = [];
+
+        foreach ($rows as $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+
+            $poolId = (int) ($row['pool_id'] ?? 0);
+            $accountId = trim((string) ($row['account_id'] ?? ''));
+            $name = trim((string) ($row['name'] ?? ''));
+            if ($name === '' && $poolId > 0) {
+                $name = CloudflareAccount::panelNameById($poolId) ?? '';
+            }
+            if ($name === '' && $accountId !== '') {
+                $name = CloudflareAccount::panelNameByAccountId($accountId) ?? '';
+            }
+            if ($name === '') {
+                continue;
+            }
+
+            if ($currentPoolId > 0 && $poolId === $currentPoolId) {
+                continue;
+            }
+            if ($currentAccountId !== '' && $accountId !== '' && $accountId === $currentAccountId) {
+                continue;
+            }
+            if ($currentName !== '' && mb_strtolower($name) === $currentName) {
+                continue;
+            }
+
+            $key = $accountId !== ''
+                ? 'a:'.$accountId
+                : ($poolId > 0 ? 'p:'.$poolId : 'n:'.mb_strtolower($name));
+            if (isset($seen[$key])) {
+                continue;
+            }
+            $seen[$key] = true;
+
+            $out[] = [
+                'name' => $name,
+                'account_id' => $accountId !== '' ? $accountId : null,
+                'pool_id' => $poolId > 0 ? $poolId : null,
+            ];
+        }
+
+        return $out;
+    }
+
     private function panelCloudflareAccountName(): ?string
     {
-        $name = trim((string) ($this->cloudflare_account_name ?? ''));
-        if ($name !== '') {
-            return $name;
+        $meta = is_array($this->infra_meta) ? $this->infra_meta : [];
+        $slot = $this->cloudflareSlotForPanel();
+        $poolId = (int) ($meta['cloudflare_pool_id'] ?? 0);
+
+        if ($slot === 'spare' && $poolId > 0) {
+            $fromPool = CloudflareAccount::panelNameById($poolId);
+            if ($fromPool !== null) {
+                return $fromPool;
+            }
+        }
+
+        $accountId = trim((string) ($this->cloudflare_account_id ?? ''));
+        if ($accountId !== '') {
+            $fromAccount = CloudflareAccount::panelNameByAccountId($accountId);
+            if ($fromAccount !== null) {
+                return $fromAccount;
+            }
+        }
+
+        $stored = trim((string) ($this->cloudflare_account_name ?? ''));
+        if ($stored !== '') {
+            return $stored;
         }
 
         $this->loadMissing('user.settings');
-        $fallback = trim((string) ($this->user?->settings?->cloudflare_account_name ?? ''));
+        $settings = $this->user?->settings;
+        if ($slot === 'backup') {
+            $backup = trim((string) ($settings?->cloudflare_backup_account_name ?? ''));
+            if ($backup !== '') {
+                return $backup;
+            }
+        }
+
+        $fallback = trim((string) ($settings?->cloudflare_account_name ?? ''));
 
         return $fallback !== '' ? $fallback : null;
     }

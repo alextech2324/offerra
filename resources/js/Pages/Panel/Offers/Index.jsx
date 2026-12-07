@@ -406,6 +406,57 @@ function dnsBadge(offer) {
     }
 }
 
+function cloudflareTriedNames(offer) {
+    const tried = Array.isArray(offer?.cloudflare_tried) ? offer.cloudflare_tried : [];
+
+    return tried
+        .map((row) => String(row?.name || '').trim())
+        .filter(Boolean);
+}
+
+function offerOnCloudflare(offer, { poolId = null, accountId = '', slot = '' } = {}) {
+    if (poolId && Number(offer?.cloudflare_pool_id) === Number(poolId)) {
+        return true;
+    }
+
+    const offerAccountId = String(offer?.cloudflare_account_id || '');
+    if (accountId && offerAccountId && offerAccountId === accountId) {
+        return true;
+    }
+
+    if (slot === 'primary') {
+        return offer?.cloudflare_slot === 'primary';
+    }
+
+    return false;
+}
+
+function offerTriedCloudflare(offer, { poolId = null, accountId = '' } = {}) {
+    const tried = Array.isArray(offer?.cloudflare_tried) ? offer.cloudflare_tried : [];
+
+    return tried.some((row) => (
+        (poolId && Number(row?.pool_id) === Number(poolId))
+        || (accountId && row?.account_id && row.account_id === accountId)
+    ));
+}
+
+function cloudflareCell(offer) {
+    const current = offer.cloudflare_account || '—';
+    const triedNames = cloudflareTriedNames(offer);
+    const title = triedNames.length > 0
+        ? `Зараз: ${current}\nВже пробували: ${triedNames.join(', ')}`
+        : `Зараз: ${current}`;
+
+    return (
+        <td title={title}>
+            {current}
+            {triedNames.length > 0 ? (
+                <div className="offer-cf-tried">було: {triedNames.join(', ')}</div>
+            ) : null}
+        </td>
+    );
+}
+
 function availabilityDot(offer, { onClick, busy = false } = {}) {
     const status = offer.availability_status || 'unchecked';
     const checked = offer.availability_checked_at
@@ -1067,6 +1118,8 @@ export default function OffersIndex({
         () => rows.filter((offer) => selectedIds.includes(offer.id)),
         [rows, selectedIds],
     );
+    const selectedKnownOnPage = selectedRowsOnPage.length > 0
+        && selectedRowsOnPage.length === selectedIds.length;
 
     const allKnownSelectedOnHost = (host) => {
         if (selectedRowsOnPage.length === 0 || selectedRowsOnPage.length !== selectedIds.length) {
@@ -1089,7 +1142,7 @@ export default function OffersIndex({
         if (selected.length === 0) {
             if (selectedIds.length > 0) {
                 return {
-                    primaryName: 'Основний CF власника',
+                    primaryName: 'основний CF кожного',
                     hasPrimary: true,
                     mixedOwners: true,
                     ownerLabel: null,
@@ -1109,7 +1162,7 @@ export default function OffersIndex({
 
         if (mixedOwners) {
             return {
-                primaryName: 'Основний CF власника',
+                primaryName: 'основний CF кожного',
                 hasPrimary: selected.some((offer) => offer.owner_has_cf_primary),
                 mixedOwners: true,
                 ownerLabel: null,
@@ -1213,16 +1266,8 @@ export default function OffersIndex({
                 return;
             }
 
-            const ownerHint = spare
-                ? 'акаунт з пулу адміна'
-                : (selectedCfContext.mixedOwners
-                    ? 'у кожного офера — свій CF власника'
-                    : (selectedCfContext.ownerLabel
-                        ? `власник: ${selectedCfContext.ownerLabel}`
-                        : 'CF власника офера'));
-
             if (!window.confirm(
-                `Перекинути ${selectedCount} оффер(ів) на «${label}» (${ownerHint})?\n` +
+                `Перекинути ${selectedCount} оффер(ів) на «${label}»?\n` +
                 'Створиться нова CF-зона, A/SSL/редіректи, NS у Dynadot; стара зона спробує видалитись.',
             )) {
                 return;
@@ -2095,35 +2140,64 @@ export default function OffersIndex({
                     </button>
                     {cfSwitchOpen && (
                         <div className="offer-bulk-bar__rebind">
+                            {(() => {
+                                const allOnPrimary = selectedKnownOnPage && selectedRowsOnPage.every((offer) => (
+                                    offerOnCloudflare(offer, { slot: 'primary' })
+                                ));
+
+                                return (
                             <button
                                 type="button"
                                 className="btn btn-primary btn-sm"
-                                disabled={bulkBusy || !selectedCfContext.hasPrimary}
+                                disabled={bulkBusy || !selectedCfContext.hasPrimary || allOnPrimary}
                                 title={
                                     !selectedCfContext.hasPrimary
-                                        ? 'Немає основного CF у Settings власника'
-                                        : (selectedCfContext.ownerLabel
-                                            ? `CF власника: ${selectedCfContext.ownerLabel}`
-                                            : undefined)
+                                        ? 'Немає основного CF у Settings цього юзера'
+                                        : (allOnPrimary
+                                            ? `Вже на ${selectedCfContext.primaryName}`
+                                            : selectedCfContext.primaryName)
                                 }
                                 onClick={() => runBulkAction('switch_cloudflare', { cloudflare_target: 'primary' })}
                             >
-                                → {selectedCfContext.primaryName}
+                                → {selectedCfContext.primaryName}{allOnPrimary ? ' · зараз' : ''}
                             </button>
+                                );
+                            })()}
                             {spareAccounts.length === 0 ? (
                                 <span className="field-hint">Додай запасні в «Запасні CF»</span>
-                            ) : spareAccounts.map((account) => (
+                            ) : spareAccounts.map((account) => {
+                                const already = selectedKnownOnPage && selectedRowsOnPage.every((offer) => (
+                                    offerOnCloudflare(offer, {
+                                        poolId: account.id,
+                                        accountId: account.account_id,
+                                    })
+                                ));
+                                const tried = selectedKnownOnPage && selectedRowsOnPage.some((offer) => (
+                                    offerTriedCloudflare(offer, {
+                                        poolId: account.id,
+                                        accountId: account.account_id,
+                                    })
+                                ));
+
+                                return (
                                 <button
                                     key={account.id}
                                     type="button"
                                     className="btn btn-primary btn-sm"
-                                    disabled={bulkBusy}
-                                    title={`${account.account_id} · ${account.offers_count} оферів`}
+                                    disabled={bulkBusy || already}
+                                    title={
+                                        already
+                                            ? `Вже на ${account.name}`
+                                            : (tried
+                                                ? `${account.name} · вже пробували на обраних`
+                                                : `${account.name} · ${account.offers_count} оферів`)
+                                    }
                                     onClick={() => runBulkAction('switch_cloudflare', { cloudflare_target: `spare:${account.id}` })}
                                 >
-                                    → {account.name}
+                                    → {account.name}{already ? ' · зараз' : (tried ? ' · вже був' : '')}
                                 </button>
-                            ))}
+                                );
+                            })}
                         </div>
                     )}
                         </>
@@ -2315,14 +2389,7 @@ export default function OffersIndex({
                                     {colVisible('lang') && <td>{offer.lang}</td>}
                                     {colVisible('template') && <td>{offer.template}</td>}
                                     {colVisible('panel') && <td>{offer.deploy_panel ?? '—'}</td>}
-                                    {colVisible('cloudflare') && (
-                                        <td>
-                                            {offer.cloudflare_account ?? '—'}
-                                            {offer.cloudflare_slot === 'backup' || offer.cloudflare_slot === 'spare' ? (
-                                                <span className="muted" style={{ marginLeft: '0.35rem' }}>· запасний</span>
-                                            ) : null}
-                                        </td>
-                                    )}
+                                    {colVisible('cloudflare') && cloudflareCell(offer)}
                                     {colVisible('dynadot') && <td>{offer.dynadot_account ?? '—'}</td>}
                                     {colVisible('cwv') && (
                                         <td

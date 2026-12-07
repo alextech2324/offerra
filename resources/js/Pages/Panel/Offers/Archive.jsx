@@ -550,8 +550,10 @@ export default function Archive({
                                         <td>{offer.geo}</td>
                                         <td>
                                             {offer.cloudflare_account ?? '—'}
-                                            {offer.cloudflare_slot === 'backup' || offer.cloudflare_slot === 'spare' ? (
-                                                <span className="muted" style={{ marginLeft: '0.35rem' }}>· запасний</span>
+                                            {Array.isArray(offer.cloudflare_tried) && offer.cloudflare_tried.length > 0 ? (
+                                                <div className="offer-cf-tried">
+                                                    було: {offer.cloudflare_tried.map((row) => row.name).filter(Boolean).join(', ')}
+                                                </div>
                                             ) : null}
                                         </td>
                                         <td>{offer.dynadot_account ?? '—'}</td>

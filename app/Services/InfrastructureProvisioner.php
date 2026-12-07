@@ -1143,6 +1143,20 @@ class InfrastructureProvisioner
         $oldPoolId = isset($meta['cloudflare_pool_id']) ? (int) $meta['cloudflare_pool_id'] : null;
 
         $oldCreds = $this->resolveActiveCloudflareCredentials($offer, $userSettings, $currentSlot);
+        $oldName = trim((string) ($oldCreds['name'] ?? ''));
+        if ($oldName === '' && $oldPoolId) {
+            $oldName = CloudflareAccount::panelNameById($oldPoolId) ?? '';
+        }
+        if ($oldName === '') {
+            $oldName = CloudflareAccount::panelNameByAccountId((string) ($oldCreds['account_id'] ?? '')) ?? '';
+        }
+        $meta = Offer::rememberCloudflareTried(
+            $meta,
+            $oldName,
+            (string) ($oldCreds['account_id'] ?? ''),
+            $oldPoolId,
+            $currentSlot,
+        );
         $targetSettings = $this->settingsWithCloudflareSlot($userSettings, $targetCreds);
 
         $extraIps = [];

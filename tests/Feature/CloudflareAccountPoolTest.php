@@ -79,7 +79,7 @@ class CloudflareAccountPoolTest extends TestCase
                 'cloudflare_target' => 'spare:'.$spare->id,
             ])
             ->assertRedirect()
-            ->assertSessionHas('success');
+            ->assertSessionHas('success', fn ($message) => is_string($message) && str_contains($message, 'Pool CF'));
 
         Queue::assertPushed(
             SwitchOfferCloudflareJob::class,

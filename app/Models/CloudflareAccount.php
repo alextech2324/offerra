@@ -97,6 +97,29 @@ class CloudflareAccount extends Model
         ];
     }
 
+    public static function panelNameById(?int $id): ?string
+    {
+        if ($id === null || $id < 1) {
+            return null;
+        }
+
+        $row = self::query()->find($id);
+
+        return $row instanceof self ? $row->displayName() : null;
+    }
+
+    public static function panelNameByAccountId(string $accountId): ?string
+    {
+        $accountId = trim($accountId);
+        if ($accountId === '') {
+            return null;
+        }
+
+        $row = self::query()->where('account_id', $accountId)->first();
+
+        return $row instanceof self ? $row->displayName() : null;
+    }
+
     /**
      * Compact list for the offers bulk "CF акаунт" bar (no secrets).
      *
