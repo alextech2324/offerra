@@ -184,6 +184,7 @@ class TemplateCatalog
             'navora' => 'Navora',
             'syntra' => 'Syntra',
             'aether' => 'Aether',
+            'helion' => 'Helion',
             default => $templateId,
         };
     }
@@ -515,6 +516,10 @@ class TemplateCatalog
 
         if ($templateId === 'default-pro') {
             return $base.' · branded SEO copy (H1, FAQ, GEO)';
+        }
+
+        if ($templateId === 'helion') {
+            return $base.' · dark gold desk, measured copy';
         }
 
         if (self::isDictionaryMl($templateId)) {
