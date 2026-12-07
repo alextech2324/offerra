@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Jobs\SyncOfferRegistrarStatusJob;
 use App\Models\Offer;
+use App\Models\ProxyServer;
 use App\Support\InfrastructureDnsReadiness;
 use App\Support\PublicDnsLookup;
 use Illuminate\Http\Client\Pool;
@@ -92,7 +93,7 @@ class OfferAvailabilityProbe
             return ['ok' => false, 'error' => 'Empty domain'];
         }
 
-        $aRecords = InfrastructureDnsReadiness::preferCloudflareProxyIps($this->mergeProbeIps($extraIps, $this->publicDns->aRecords($domain)));
+        $aRecords = $this->probeIps($domain, $extraIps);
         if ($aRecords === []) {
             $ns = $this->publicDns->nameservers($domain);
             if ($ns === []) {
@@ -126,7 +127,7 @@ class OfferAvailabilityProbe
 
         foreach ($hosts as $host) {
             $extra = $extraIpsByHost[$host] ?? [];
-            $aRecords = InfrastructureDnsReadiness::preferCloudflareProxyIps($this->mergeProbeIps($extra, $this->publicDns->aRecords($host)));
+            $aRecords = $this->probeIps($host, $extra);
             if ($aRecords === []) {
                 $ns = $this->publicDns->nameservers($host);
                 $out[$host] = [
@@ -461,13 +462,24 @@ class OfferAvailabilityProbe
     }
 
     /**
-     * Bound proxy IP first, then public A — a leftover A on a dead proxy
-     * must not hide a live edge after the offer moved.
+     * Proxy-bound offers must be probed at the proxy IP. Preferring CF anycast
+     * would keep the phishing interstitial in the probe even after a remap.
      *
      * @param  list<string>  $extraIps
-     * @param  list<string>  $publicIps
      * @return list<string>
      */
+    private function probeIps(string $domain, array $extraIps): array
+    {
+        $merged = $this->mergeProbeIps($extraIps, $this->publicDns->aRecords($domain));
+        foreach ($extraIps as $ip) {
+            if (ProxyServer::isKnownHost((string) $ip)) {
+                return $merged;
+            }
+        }
+
+        return InfrastructureDnsReadiness::preferCloudflareProxyIps($merged);
+    }
+
     private function mergeProbeIps(array $extraIps, array $publicIps): array
     {
         $ips = [];

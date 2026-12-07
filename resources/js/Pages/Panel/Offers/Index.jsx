@@ -415,6 +415,10 @@ function cloudflareTriedNames(offer) {
 }
 
 function offerOnCloudflare(offer, { poolId = null, accountId = '', slot = '' } = {}) {
+    if (offer?.edge === 'proxy') {
+        return false;
+    }
+
     if (poolId && Number(offer?.cloudflare_pool_id) === Number(poolId)) {
         return true;
     }
@@ -441,15 +445,23 @@ function offerTriedCloudflare(offer, { poolId = null, accountId = '' } = {}) {
 }
 
 function cloudflareCell(offer) {
-    const current = offer.cloudflare_account || '—';
+    const onProxy = offer.edge === 'proxy';
+    const current = onProxy
+        ? `проксі · ${offer.edge_label || offer.edge_ip || 'edge'}`
+        : (offer.cloudflare_account || '—');
     const triedNames = cloudflareTriedNames(offer);
-    const title = triedNames.length > 0
-        ? `Зараз: ${current}\nВже пробували: ${triedNames.join(', ')}`
-        : `Зараз: ${current}`;
+    const title = onProxy
+        ? `Край: проксі ${offer.edge_ip || ''}\nБуло CF: ${offer.cloudflare_account || '—'}${triedNames.length ? `\nВже пробували: ${triedNames.join(', ')}` : ''}`
+        : (triedNames.length > 0
+            ? `Зараз: ${current}\nВже пробували: ${triedNames.join(', ')}`
+            : `Зараз: ${current}`);
 
     return (
         <td title={title}>
             {current}
+            {onProxy && offer.cloudflare_account ? (
+                <div className="offer-cf-tried">CF: {offer.cloudflare_account}</div>
+            ) : null}
             {triedNames.length > 0 ? (
                 <div className="offer-cf-tried">було: {triedNames.join(', ')}</div>
             ) : null}
@@ -769,6 +781,7 @@ export default function OffersIndex({
     hasCloudflarePrimary = false,
     cloudflarePrimaryName = 'Основний CF',
     spareCloudflareAccounts = [],
+    proxyServers = [],
     originServers = [],
     downCount = 0,
     whoisBanner = { holdCount: 0, accounts: [] },
@@ -794,6 +807,7 @@ export default function OffersIndex({
     const [bulkIp, setBulkIp] = useState('');
     const [rebindOpen, setRebindOpen] = useState(false);
     const [cfSwitchOpen, setCfSwitchOpen] = useState(false);
+    const [proxySwitchOpen, setProxySwitchOpen] = useState(false);
     const [serverSwitchOpen, setServerSwitchOpen] = useState(false);
     const [scanningDown, setScanningDown] = useState(false);
     const [scanningAll, setScanningAll] = useState(false);
@@ -1112,7 +1126,9 @@ export default function OffersIndex({
     const allPageSelected = selectableIds.length > 0 && selectedOnPageCount === selectableIds.length;
     const originTargets = Array.isArray(originServers) ? originServers : [];
     const spareAccounts = Array.isArray(spareCloudflareAccounts) ? spareCloudflareAccounts : [];
+    const proxyTargets = Array.isArray(proxyServers) ? proxyServers : [];
     const canSwitchCloudflarePool = auth?.user?.role === 'admin';
+    const canSwitchProxy = auth?.user?.role === 'admin' && proxyTargets.length > 0;
 
     const selectedRowsOnPage = useMemo(
         () => rows.filter((offer) => selectedIds.includes(offer.id)),
@@ -1274,6 +1290,24 @@ export default function OffersIndex({
             }
         }
 
+        if (action === 'switch_edge') {
+            const rawTarget = String(extra.edge_target || '');
+            const proxyMatch = rawTarget.match(/^proxy:(\d+)$/);
+            const proxy = proxyMatch
+                ? proxyTargets.find((item) => String(item.id) === proxyMatch[1])
+                : null;
+            if (!proxy) {
+                window.alert('Оберіть проксі зі списку.');
+                return;
+            }
+            if (!window.confirm(
+                `Перекинути ${selectedCount} оффер(ів) на проксі «${proxy.display_label || proxy.host}»?\n` +
+                'A піде на IP проксі (сіра CF-зона), SSL на проксі. Cloudflare interstitial обходиться.',
+            )) {
+                return;
+            }
+        }
+
         if (action === 'move_server') {
             const host = String(extra.target_host || '').trim();
             if (!host) {
@@ -1298,6 +1332,7 @@ export default function OffersIndex({
             action,
             ...(action === 'rebind_dns' ? { ip: bulkIp.trim() } : {}),
             ...(action === 'switch_cloudflare' ? { cloudflare_target: extra.cloudflare_target } : {}),
+            ...(action === 'switch_edge' ? { edge_target: extra.edge_target } : {}),
             ...(action === 'move_server' ? { target_host: extra.target_host } : {}),
         }, {
             preserveScroll: true,
@@ -1305,6 +1340,7 @@ export default function OffersIndex({
                 setSelectedIds([]);
                 setRebindOpen(false);
                 setCfSwitchOpen(false);
+                setProxySwitchOpen(false);
                 setServerSwitchOpen(false);
             },
             onFinish: () => setBulkBusy(false),
@@ -2089,6 +2125,7 @@ export default function OffersIndex({
                         disabled={bulkBusy}
                         onClick={() => {
                             setCfSwitchOpen(false);
+                            setProxySwitchOpen(false);
                             setServerSwitchOpen(false);
                             setRebindOpen((open) => !open);
                         }}
@@ -2132,6 +2169,7 @@ export default function OffersIndex({
                         disabled={bulkBusy}
                         onClick={() => {
                             setRebindOpen(false);
+                            setProxySwitchOpen(false);
                             setServerSwitchOpen(false);
                             setCfSwitchOpen((open) => !open);
                         }}
@@ -2202,6 +2240,50 @@ export default function OffersIndex({
                     )}
                         </>
                     )}
+                    {canSwitchProxy && (
+                        <>
+                            <button
+                                type="button"
+                                className="btn btn-ghost btn-sm"
+                                disabled={bulkBusy}
+                                onClick={() => {
+                                    setRebindOpen(false);
+                                    setCfSwitchOpen(false);
+                                    setServerSwitchOpen(false);
+                                    setProxySwitchOpen((open) => !open);
+                                }}
+                            >
+                                Проксі
+                            </button>
+                            {proxySwitchOpen && (
+                                <div className="offer-bulk-bar__rebind">
+                                    {proxyTargets.map((proxy) => {
+                                        const already = selectedKnownOnPage && selectedRowsOnPage.every((offer) => (
+                                            offer.edge === 'proxy'
+                                            && Number(offer.edge_proxy_id) === Number(proxy.id)
+                                        ));
+
+                                        return (
+                                            <button
+                                                key={proxy.id}
+                                                type="button"
+                                                className="btn btn-primary btn-sm"
+                                                disabled={bulkBusy || already}
+                                                title={
+                                                    already
+                                                        ? `Вже на ${proxy.display_label || proxy.host}`
+                                                        : `${proxy.host} · ${proxy.offers_count} оферів`
+                                                }
+                                                onClick={() => runBulkAction('switch_edge', { edge_target: `proxy:${proxy.id}` })}
+                                            >
+                                                → {proxy.display_label || proxy.host}{already ? ' · зараз' : ''}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                        </>
+                    )}
                     {originTargets.length > 0 && (
                         <>
                             <button
@@ -2211,6 +2293,7 @@ export default function OffersIndex({
                                 onClick={() => {
                                     setRebindOpen(false);
                                     setCfSwitchOpen(false);
+                                    setProxySwitchOpen(false);
                                     setServerSwitchOpen((open) => !open);
                                 }}
                             >
@@ -2250,6 +2333,7 @@ export default function OffersIndex({
                             setSelectedIds([]);
                             setRebindOpen(false);
                             setCfSwitchOpen(false);
+                            setProxySwitchOpen(false);
                             setServerSwitchOpen(false);
                         }}
                     >

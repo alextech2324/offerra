@@ -11,8 +11,10 @@ use App\Jobs\RebindOfferDnsJob;
 use App\Jobs\RecheckInfrastructureDnsJob;
 use App\Jobs\ScanDownOffersJob;
 use App\Jobs\SwitchOfferCloudflareJob;
+use App\Jobs\SwitchOfferEdgeJob;
 use App\Models\CloudflareAccount;
 use App\Models\Offer;
+use App\Models\ProxyServer;
 use App\Models\User;
 use App\Services\DeployService;
 use App\Services\InfrastructureProvisioner;
@@ -86,6 +88,9 @@ class OfferController extends Controller
             'cloudflarePrimaryName' => trim((string) ($settings?->cloudflare_account_name ?? '')) ?: 'Основний CF',
             'spareCloudflareAccounts' => $user->isAdmin()
                 ? CloudflareAccount::activeForSwitch()->all()
+                : [],
+            'proxyServers' => $user->isAdmin()
+                ? ProxyServer::activeForSwitch()->map(fn (ProxyServer $server) => $server->toPanelArray())->values()
                 : [],
             'originServers' => $evacuation->moveTargets(),
             'geoPresets' => config('offerra.geo_presets'),
@@ -699,6 +704,7 @@ class OfferController extends Controller
         $action = $request->string('action')->toString();
         $ip = trim((string) $request->input('ip', ''));
         $cloudflareTarget = $request->string('cloudflare_target')->toString();
+        $edgeTarget = $request->string('edge_target')->toString();
         $targetHost = trim((string) $request->input('target_host', ''));
 
         $query = Offer::query()
@@ -806,6 +812,47 @@ class OfferController extends Controller
                 continue;
             }
 
+            if ($action === 'switch_edge') {
+                try {
+                    if (! $authUser->isAdmin()) {
+                        $skipped++;
+                        $failed[] = $offer->domain.': проксі може перемикати лише адмін';
+
+                        continue;
+                    }
+                    if ($edgeTarget !== 'cloudflare' && ! preg_match('/^proxy:(\d+)$/', $edgeTarget, $match)) {
+                        $skipped++;
+                        $failed[] = $offer->domain.': невідомий край';
+
+                        continue;
+                    }
+                    if (isset($match[1]) && ! ProxyServer::query()->whereKey((int) $match[1])->where('is_active', true)->exists()) {
+                        $skipped++;
+                        $failed[] = $offer->domain.': проксі не знайдено';
+
+                        continue;
+                    }
+                    $meta = is_array($offer->infra_meta) ? $offer->infra_meta : [];
+                    $alreadyProxy = ($meta['edge'] ?? '') === 'proxy'
+                        && isset($match[1])
+                        && (int) ($meta['edge_proxy_id'] ?? 0) === (int) $match[1];
+                    $alreadyCloudflare = $edgeTarget === 'cloudflare' && ($meta['edge'] ?? '') !== 'proxy';
+                    if ($alreadyProxy || $alreadyCloudflare) {
+                        $skipped++;
+                        $failed[] = $offer->domain.': вже на цьому краї';
+
+                        continue;
+                    }
+                    SwitchOfferEdgeJob::dispatch($offer->id, $edgeTarget);
+                    $queued++;
+                } catch (\Throwable $e) {
+                    $skipped++;
+                    $failed[] = $offer->domain.': '.$e->getMessage();
+                }
+
+                continue;
+            }
+
             if ($action === 'switch_cloudflare') {
                 try {
                     if (str_starts_with($cloudflareTarget, 'spare:') && ! $authUser->isAdmin()) {
@@ -828,6 +875,14 @@ class OfferController extends Controller
                     $sameAccount = $currentAccountId !== ''
                         && $targetAccountId !== ''
                         && hash_equals($currentAccountId, $targetAccountId);
+                    $onProxy = (($offer->infra_meta['edge'] ?? '') === 'proxy');
+
+                    if ($sameAccount && $onProxy) {
+                        SwitchOfferEdgeJob::dispatch($offer->id, 'cloudflare');
+                        $queued++;
+
+                        continue;
+                    }
 
                     if ($sameAccount) {
                         $targetName = trim((string) ($targetCreds['name'] ?? ''));
@@ -870,6 +925,8 @@ class OfferController extends Controller
             $parts[] = "Редеплой у черзі: {$queued}";
         } elseif ($action === 'switch_cloudflare') {
             $parts[] = 'Перехід на '.$this->cloudflareSwitchLabel($cloudflareTarget, $offers).' у черзі: '.$queued;
+        } elseif ($action === 'switch_edge') {
+            $parts[] = 'Перехід на '.$this->edgeSwitchLabel($edgeTarget).' у черзі: '.$queued;
         } else {
             $parts[] = "A-запис → {$ip} у черзі: {$queued}";
         }
@@ -916,6 +973,18 @@ class OfferController extends Controller
         }
 
         return 'основний CF кожного офера';
+    }
+
+    private function edgeSwitchLabel(string $target): string
+    {
+        $target = trim($target);
+        if (preg_match('/^proxy:(\d+)$/', $target, $match) === 1) {
+            $proxy = ProxyServer::query()->find((int) $match[1]);
+
+            return $proxy?->displayLabel() ?? ('проксі '.$match[1]);
+        }
+
+        return 'Cloudflare';
     }
 
     public function provision(

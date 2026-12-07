@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Jobs\ProvisionInfrastructureJob;
 use App\Models\CloudflareAccount;
 use App\Models\Offer;
+use App\Models\ProxyServer;
 use App\Models\User;
 use App\Models\UserSetting;
 use App\Support\CloudflareZoneCutover;
@@ -1137,6 +1138,19 @@ class InfrastructureProvisioner
         $userSettings = $this->withPoolOrigin($userSettings, $offer);
 
         $meta = is_array($offer->infra_meta) ? $offer->infra_meta : [];
+        if (($meta['edge'] ?? '') === 'proxy') {
+            try {
+                app(EdgeProxyService::class)->dropSite($offer);
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning('Proxy drop before CF switch failed', [
+                    'offer' => $offer->id,
+                    'domain' => $offer->domain,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+            unset($meta['edge_proxy_id'], $meta['edge_ip'], $meta['ssl'], $meta['ssl_error'], $meta['ssl_retry_at']);
+            $meta['edge'] = 'cloudflare';
+        }
         $currentSlot = CloudflareZoneCutover::slotFromMeta($meta);
         $domain = strtolower(trim((string) $offer->domain));
         $oldZoneId = trim((string) ($meta['cloudflare_zone_id'] ?? ''));
@@ -1173,6 +1187,10 @@ class InfrastructureProvisioner
                 // Ignore — file probe / meta still resolve the origin.
             }
         }
+        $extraIps = array_values(array_filter(
+            $extraIps,
+            static fn ($ip) => ! ProxyServer::isKnownHost((string) $ip),
+        ));
 
         // Prefer origin that actually has lander files (not Settings.deploy_host).
         try {

@@ -20,7 +20,7 @@ class BulkOfferActionRequest extends FormRequest
         return [
             'ids' => ['required', 'array', 'min:1', 'max:200'],
             'ids.*' => ['integer', 'distinct'],
-            'action' => ['required', 'string', Rule::in(['redeploy', 'rebind_dns', 'switch_cloudflare', 'move_server', 'submit_gsc', 'check_availability'])],
+            'action' => ['required', 'string', Rule::in(['redeploy', 'rebind_dns', 'switch_cloudflare', 'switch_edge', 'move_server', 'submit_gsc', 'check_availability'])],
             'ip' => ['required_if:action,rebind_dns', 'nullable', 'ip:4'],
             'cloudflare_target' => [
                 'required_if:action,switch_cloudflare',
@@ -28,6 +28,13 @@ class BulkOfferActionRequest extends FormRequest
                 'string',
                 'max:40',
                 'regex:/^(primary|backup|spare:\d+)$/',
+            ],
+            'edge_target' => [
+                'required_if:action,switch_edge',
+                'nullable',
+                'string',
+                'max:40',
+                'regex:/^(cloudflare|proxy:\d+)$/',
             ],
             'target_host' => ['required_if:action,move_server', 'nullable', 'string', 'max:255'],
         ];
@@ -44,6 +51,8 @@ class BulkOfferActionRequest extends FormRequest
             'ip.ip' => 'IPv4 виглядає невалідним.',
             'cloudflare_target.required_if' => 'Оберіть Cloudflare-акаунт зі списку.',
             'cloudflare_target.regex' => 'Оберіть основний CF юзера або акаунт з пулу.',
+            'edge_target.required_if' => 'Оберіть проксі зі списку.',
+            'edge_target.regex' => 'Оберіть проксі або Cloudflare.',
             'target_host.required_if' => 'Оберіть origin-сервер.',
         ];
     }

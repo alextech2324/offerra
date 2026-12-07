@@ -247,6 +247,63 @@ class Offer extends Model
         return filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) ?: null;
     }
 
+    public function needsProxySslRetry(): bool
+    {
+        if (! $this->provision_infrastructure) {
+            return false;
+        }
+
+        if (in_array($this->status, ['archived', 'archiving', 'purging', 'teardown_failed'], true)) {
+            return false;
+        }
+
+        $meta = is_array($this->infra_meta) ? $this->infra_meta : [];
+        if (($meta['edge'] ?? '') !== 'proxy') {
+            return false;
+        }
+
+        if (($meta['ssl'] ?? '') === 'done') {
+            return false;
+        }
+
+        return (int) ($meta['edge_proxy_id'] ?? 0) > 0;
+    }
+
+    /**
+     * @return array{edge: string, edge_ip: ?string, edge_label: string, edge_proxy_id: ?int}
+     */
+    private function panelEdgeFields(): array
+    {
+        $meta = is_array($this->infra_meta) ? $this->infra_meta : [];
+        $edge = (string) ($meta['edge'] ?? '');
+        $ip = $this->boundEdgeIpv4();
+        $proxyId = (int) ($meta['edge_proxy_id'] ?? 0);
+
+        if ($edge === 'proxy') {
+            $label = $ip ?? 'проксі';
+            if ($proxyId > 0) {
+                $named = ProxyServer::query()->find($proxyId)?->displayLabel();
+                if (is_string($named) && $named !== '') {
+                    $label = $named;
+                }
+            }
+
+            return [
+                'edge' => 'proxy',
+                'edge_ip' => $ip,
+                'edge_label' => $label,
+                'edge_proxy_id' => $proxyId > 0 ? $proxyId : null,
+            ];
+        }
+
+        return [
+            'edge' => $edge !== '' ? $edge : 'cloudflare',
+            'edge_ip' => $ip,
+            'edge_label' => '—',
+            'edge_proxy_id' => null,
+        ];
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -278,8 +335,7 @@ class Offer extends Model
             'cloudflare_pool_id' => $this->panelCloudflarePoolId(),
             'cloudflare_account_id' => $this->panelCloudflareAccountId(),
             'cloudflare_tried' => $this->panelCloudflareTried(),
-            'edge' => '',
-            'edge_label' => '—',
+            ...$this->panelEdgeFields(),
             ...$this->ownerCloudflarePanelFields(),
             'dynadot_account' => $this->panelRegistrarAccountName(),
             'deployed_at' => $this->deployed_at?->timezone('Europe/Kyiv')->format('Y-m-d H:i'),

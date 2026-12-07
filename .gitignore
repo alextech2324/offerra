@@ -44,6 +44,8 @@ templates/**/_live-extracted.css
 scripts/_*.cjs
 scripts/_*.mjs
 scripts/_*.php
+scripts/_*.sh
+scripts/_*.py
 
 # One-off scripts with hardcoded provider credentials. Never commit these —
 # GitHub push protection rejects the whole push when they slip in.

@@ -39,7 +39,7 @@ class RecheckInfrastructureDns extends Command
         $this->promoteQueuedRechecksToDns();
 
         $pendingOffers = $offers->filter(
-            fn ($offer) => $offer->dnsStatus() === 'pending',
+            fn ($offer) => $offer->dnsStatus() === 'pending' || $offer->needsProxySslRetry(),
         );
 
         if ($pendingOffers->isEmpty()) {

@@ -85,15 +85,14 @@ class BulkOfferActionRequestTest extends TestCase
         $this->assertFalse($validator->fails(), $validator->errors()->toJson());
     }
 
-    public function test_switch_edge_is_rejected(): void
+    public function test_switch_edge_accepts_proxy_id(): void
     {
         $validator = Validator::make(
             ['ids' => [8], 'action' => 'switch_edge', 'edge_target' => 'proxy:1'],
             (new BulkOfferActionRequest)->rules(),
         );
 
-        $this->assertTrue($validator->fails());
-        $this->assertArrayHasKey('action', $validator->errors()->toArray());
+        $this->assertFalse($validator->fails(), $validator->errors()->toJson());
     }
 
     public function test_check_availability_accepts_ids(): void
