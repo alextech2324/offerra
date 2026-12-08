@@ -95,6 +95,8 @@ class EdgeProxyService
             $this->publishViaDynadotDns($dyn, $domain, $proxy->host, $meta);
         }
 
+        $previousProxy = $this->proxyFromMeta($meta);
+
         $cfIni = ($useCloudflare && $token !== '') ? $token : null;
         try {
             $hasCert = $this->bindOnProxy($proxy, $domain, $originIp, $cfIni);
@@ -113,6 +115,13 @@ class EdgeProxyService
                 $this->bindOnProxy($proxy, $domain, $originIp, null);
             } catch (\Throwable $http) {
                 $meta['ssl_error'] = $e->getMessage().' | http-bind: '.$http->getMessage();
+            }
+        }
+
+        if ($previousProxy !== null && (int) $previousProxy->id !== (int) $proxy->id) {
+            try {
+                $this->unbindOnProxy($previousProxy, $domain);
+            } catch (\Throwable) {
             }
         }
 

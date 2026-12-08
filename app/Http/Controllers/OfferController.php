@@ -26,6 +26,7 @@ use App\Services\OfferRestoreService;
 use App\Services\OfferTeardownService;
 use App\Services\OfferZipExporter;
 use App\Services\OriginEvacuationService;
+use App\Services\ProxyPool;
 use App\Services\StaleDeadOfferService;
 use App\Services\TemplateCatalog;
 use Illuminate\Database\Eloquent\Builder;
@@ -699,6 +700,7 @@ class OfferController extends Controller
         OriginEvacuationService $evacuation,
         OfferGscSubmitter $gsc,
         InfrastructureProvisioner $provisioner,
+        ProxyPool $proxyPool,
     ): RedirectResponse {
         $authUser = $request->user();
         $action = $request->string('action')->toString();
@@ -727,6 +729,16 @@ class OfferController extends Controller
         $queued = 0;
         $skipped = 0;
         $failed = [];
+        $poolAssignments = [];
+        if ($action === 'switch_edge' && $edgeTarget === 'proxy') {
+            try {
+                $poolAssignments = $proxyPool->spread($offers->pluck('id')->all());
+            } catch (\RuntimeException $e) {
+                return redirect()
+                    ->back()
+                    ->withErrors(['bulk' => $e->getMessage()]);
+            }
+        }
 
         if ($action === 'check_availability') {
             $ids = $offers
@@ -820,7 +832,18 @@ class OfferController extends Controller
 
                         continue;
                     }
-                    if ($edgeTarget !== 'cloudflare' && ! preg_match('/^proxy:(\d+)$/', $edgeTarget, $match)) {
+                    $resolvedTarget = $edgeTarget;
+                    if ($edgeTarget === 'proxy') {
+                        $assignedId = (int) ($poolAssignments[$offer->id] ?? 0);
+                        if ($assignedId < 1) {
+                            $skipped++;
+                            $failed[] = $offer->domain.': немає проксі в пулі';
+
+                            continue;
+                        }
+                        $resolvedTarget = 'proxy:'.$assignedId;
+                    }
+                    if ($resolvedTarget !== 'cloudflare' && ! preg_match('/^proxy:(\d+)$/', $resolvedTarget, $match)) {
                         $skipped++;
                         $failed[] = $offer->domain.': невідомий край';
 
@@ -836,14 +859,14 @@ class OfferController extends Controller
                     $alreadyProxy = ($meta['edge'] ?? '') === 'proxy'
                         && isset($match[1])
                         && (int) ($meta['edge_proxy_id'] ?? 0) === (int) $match[1];
-                    $alreadyCloudflare = $edgeTarget === 'cloudflare' && ($meta['edge'] ?? '') !== 'proxy';
+                    $alreadyCloudflare = $resolvedTarget === 'cloudflare' && ($meta['edge'] ?? '') !== 'proxy';
                     if ($alreadyProxy || $alreadyCloudflare) {
                         $skipped++;
                         $failed[] = $offer->domain.': вже на цьому краї';
 
                         continue;
                     }
-                    SwitchOfferEdgeJob::dispatch($offer->id, $edgeTarget);
+                    SwitchOfferEdgeJob::dispatch($offer->id, $resolvedTarget);
                     $queued++;
                 } catch (\Throwable $e) {
                     $skipped++;
@@ -978,6 +1001,9 @@ class OfferController extends Controller
     private function edgeSwitchLabel(string $target): string
     {
         $target = trim($target);
+        if ($target === 'proxy') {
+            return 'пул проксі';
+        }
         if (preg_match('/^proxy:(\d+)$/', $target, $match) === 1) {
             $proxy = ProxyServer::query()->find((int) $match[1]);
 

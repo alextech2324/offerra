@@ -7,7 +7,6 @@ use App\Jobs\SwitchOfferCloudflareJob;
 use App\Jobs\SwitchOfferEdgeJob;
 use App\Models\CloudflareAccount;
 use App\Models\Offer;
-use App\Models\ProxyServer;
 use App\Models\UserSetting;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
@@ -29,6 +28,7 @@ class PhishingEscalationService
 
     public function __construct(
         private readonly OriginPool $pool,
+        private readonly ProxyPool $proxies,
         private readonly OriginEvacuationService $evacuation,
         private readonly TelegramNotifier $telegram,
         private readonly TemplateCatalog $templates,
@@ -224,11 +224,13 @@ class PhishingEscalationService
             return;
         }
 
-        $proxy = ProxyServer::activeForSwitch()->first();
-        if (! $proxy instanceof ProxyServer) {
+        try {
+            $proxy = $this->proxies->allocate($offer);
+        } catch (RuntimeException $e) {
             Log::warning('phish_escalation.no_proxy', [
                 'offer_id' => $offer->id,
                 'domain' => $offer->domain,
+                'error' => $e->getMessage(),
             ]);
             $this->notify(
                 $offer,

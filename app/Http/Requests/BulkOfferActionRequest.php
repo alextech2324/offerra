@@ -34,7 +34,7 @@ class BulkOfferActionRequest extends FormRequest
                 'nullable',
                 'string',
                 'max:40',
-                'regex:/^(cloudflare|proxy:\d+)$/',
+                'regex:/^(cloudflare|proxy|proxy:\d+)$/',
             ],
             'target_host' => ['required_if:action,move_server', 'nullable', 'string', 'max:255'],
         ];

@@ -1292,19 +1292,28 @@ export default function OffersIndex({
 
         if (action === 'switch_edge') {
             const rawTarget = String(extra.edge_target || '');
-            const proxyMatch = rawTarget.match(/^proxy:(\d+)$/);
-            const proxy = proxyMatch
-                ? proxyTargets.find((item) => String(item.id) === proxyMatch[1])
-                : null;
-            if (!proxy) {
-                window.alert('Оберіть проксі зі списку.');
-                return;
-            }
-            if (!window.confirm(
-                `Перекинути ${selectedCount} оффер(ів) на проксі «${proxy.display_label || proxy.host}»?\n` +
-                'A піде на IP проксі (сіра CF-зона), SSL на проксі. Cloudflare interstitial обходиться.',
-            )) {
-                return;
+            if (rawTarget === 'proxy') {
+                if (!window.confirm(
+                    `Розкидати ${selectedCount} оффер(ів) по пулу проксі (бренд, потім навантаження)?\n` +
+                    'A піде на IP проксі (сіра CF-зона), SSL на проксі.',
+                )) {
+                    return;
+                }
+            } else {
+                const proxyMatch = rawTarget.match(/^proxy:(\d+)$/);
+                const proxy = proxyMatch
+                    ? proxyTargets.find((item) => String(item.id) === proxyMatch[1])
+                    : null;
+                if (!proxy) {
+                    window.alert('Оберіть проксі зі списку.');
+                    return;
+                }
+                if (!window.confirm(
+                    `Перекинути ${selectedCount} оффер(ів) на проксі «${proxy.display_label || proxy.host}»?\n` +
+                    'A піде на IP проксі (сіра CF-зона), SSL на проксі. Cloudflare interstitial обходиться.',
+                )) {
+                    return;
+                }
             }
         }
 
@@ -2257,6 +2266,17 @@ export default function OffersIndex({
                             </button>
                             {proxySwitchOpen && (
                                 <div className="offer-bulk-bar__rebind">
+                                    {proxyTargets.length > 1 && (
+                                        <button
+                                            type="button"
+                                            className="btn btn-primary btn-sm"
+                                            disabled={bulkBusy}
+                                            title="Бренд, потім найменше навантаження"
+                                            onClick={() => runBulkAction('switch_edge', { edge_target: 'proxy' })}
+                                        >
+                                            → пул (розкидати)
+                                        </button>
+                                    )}
                                     {proxyTargets.map((proxy) => {
                                         const already = selectedKnownOnPage && selectedRowsOnPage.every((offer) => (
                                             offer.edge === 'proxy'
