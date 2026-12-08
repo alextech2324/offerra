@@ -262,11 +262,22 @@ class Offer extends Model
             return false;
         }
 
-        if (($meta['ssl'] ?? '') === 'done') {
+        if ((int) ($meta['edge_proxy_id'] ?? 0) < 1) {
             return false;
         }
 
-        return (int) ($meta['edge_proxy_id'] ?? 0) > 0;
+        if (($meta['ssl'] ?? '') !== 'done') {
+            return true;
+        }
+
+        // CF-era ssl=done leftover, or a bind that claimed cert=1 while nginx
+        // still has only :80 — probe sees TLS/unrecognized name, keep retrying.
+        $err = strtolower((string) $this->availability_error);
+
+        return $this->availability_status === 'down'
+            && (str_contains($err, 'tls')
+                || str_contains($err, 'ssl')
+                || str_contains($err, 'unrecognized'));
     }
 
     /**

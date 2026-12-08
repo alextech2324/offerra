@@ -328,11 +328,11 @@ class EdgeProxyService
             240,
         );
 
-        if (! str_contains($out, 'BOUND ')) {
+        if (! preg_match_all('/BOUND\s+\S+.*?cert=(\d+)/', $out, $matches) || $matches[1] === []) {
             throw new RuntimeException('Проксі не підтвердив bind: '.trim($out));
         }
 
-        return preg_match('/cert=1\b/', $out) === 1;
+        return end($matches[1]) === '1';
     }
 
     private function ensureHelperOnProxy(ProxyServer $proxy): void

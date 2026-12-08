@@ -429,7 +429,8 @@ class InfrastructureProvisioner
             $meta['deploy_host'] = $serverIp;
         }
 
-        if (InfrastructureOptions::needsCloudflareEdge($options) && $zoneId !== '' && ! $edgeAlready) {
+        if (InfrastructureOptions::needsCloudflareEdge($options) && $zoneId !== '' && ! $edgeAlready
+            && ($meta['edge'] ?? '') !== 'proxy') {
             $this->applyCloudflareEdge($settings, $domain, $zoneId, $options, $meta);
         }
 

@@ -178,4 +178,55 @@ class OfferDnsStatusTest extends TestCase
 
         $this->assertSame('skipped', $offer->dnsStatus());
     }
+
+    public function test_proxy_ssl_retries_when_pending(): void
+    {
+        $offer = new Offer([
+            'status' => 'deployed',
+            'provision_infrastructure' => true,
+            'availability_status' => 'down',
+            'availability_error' => 'TLS/SSL error',
+            'infra_meta' => [
+                'edge' => 'proxy',
+                'edge_proxy_id' => 1,
+                'ssl' => 'pending',
+            ],
+        ]);
+
+        $this->assertTrue($offer->needsProxySslRetry());
+    }
+
+    public function test_proxy_ssl_retries_when_cf_ssl_done_but_https_is_dead(): void
+    {
+        $offer = new Offer([
+            'status' => 'deployed',
+            'provision_infrastructure' => true,
+            'availability_status' => 'down',
+            'availability_error' => 'TLS/SSL error',
+            'infra_meta' => [
+                'edge' => 'proxy',
+                'edge_proxy_id' => 1,
+                'ssl' => 'done',
+            ],
+        ]);
+
+        $this->assertTrue($offer->needsProxySslRetry());
+    }
+
+    public function test_proxy_ssl_stops_when_https_is_ok(): void
+    {
+        $offer = new Offer([
+            'status' => 'deployed',
+            'provision_infrastructure' => true,
+            'availability_status' => 'ok',
+            'availability_error' => null,
+            'infra_meta' => [
+                'edge' => 'proxy',
+                'edge_proxy_id' => 1,
+                'ssl' => 'done',
+            ],
+        ]);
+
+        $this->assertFalse($offer->needsProxySslRetry());
+    }
 }
