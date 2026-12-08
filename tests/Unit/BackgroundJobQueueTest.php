@@ -147,6 +147,38 @@ class BackgroundJobQueueTest extends TestCase
         Queue::assertPushedOn('dns', RecheckInfrastructureDnsJob::class);
     }
 
+    public function test_dns_recheck_command_retries_proxy_tls_when_ssl_meta_is_stale_done(): void
+    {
+        Queue::fake();
+
+        $user = User::factory()->create();
+        Offer::query()->create([
+            'user_id' => $user->id,
+            'folder' => 'proxy-tls.test',
+            'brand' => 'ProxyTls',
+            'domain' => 'proxy-tls.test',
+            'geo' => 'ES',
+            'lang' => 'es',
+            'template' => 'default',
+            'status' => 'deployed',
+            'from_search_team' => false,
+            'provision_infrastructure' => true,
+            'infra_status' => 'ready',
+            'availability_status' => 'down',
+            'availability_error' => 'TLS/SSL error',
+            'infra_meta' => [
+                'dns' => 'done',
+                'ssl' => 'done',
+                'edge' => 'proxy',
+                'edge_proxy_id' => 2,
+            ],
+        ]);
+
+        $this->artisan('offers:recheck-infra-dns')->assertSuccessful();
+
+        Queue::assertPushedOn('dns', RecheckInfrastructureDnsJob::class);
+    }
+
     public function test_pending_gsc_command_moves_jobs_and_queues_live_offers(): void
     {
         Queue::fake();

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\CloudflareAccount;
 use App\Models\Offer;
 use App\Models\ProxyServer;
 use App\Models\UserSetting;
@@ -52,6 +53,27 @@ class EdgeProxyService
             && ($meta['cloudflare'] ?? '') !== 'blocked'
             && $token !== ''
             && trim((string) $cf->cloudflare_account_id) !== '';
+
+        if ($useCloudflare && $zoneId !== '') {
+            $owned = null;
+            try {
+                $owned = $this->cloudflare->findZone($cf, $domain);
+            } catch (\Throwable) {
+            }
+            $ownedId = trim((string) ($owned['zone_id'] ?? ''));
+            if ($ownedId === '') {
+                $zoneId = '';
+                unset($meta['cloudflare_zone_id']);
+            } elseif ($ownedId !== $zoneId) {
+                $zoneId = $ownedId;
+                $nameservers = is_array($owned['nameservers'] ?? null) ? $owned['nameservers'] : $nameservers;
+                $meta['cloudflare_zone_id'] = $zoneId;
+                $meta['nameservers'] = $nameservers;
+            } elseif ($nameservers === [] && is_array($owned['nameservers'] ?? null)) {
+                $nameservers = $owned['nameservers'];
+                $meta['nameservers'] = $nameservers;
+            }
+        }
 
         if ($useCloudflare && $zoneId === '') {
             try {
@@ -465,6 +487,21 @@ class EdgeProxyService
 
     private function cloudflareSettingsFor(Offer $offer, UserSetting $settings): UserSetting
     {
+        $meta = is_array($offer->infra_meta) ? $offer->infra_meta : [];
+        $poolId = (int) ($meta['cloudflare_pool_id'] ?? 0);
+        if ($poolId > 0) {
+            $account = CloudflareAccount::query()->find($poolId);
+            if ($account instanceof CloudflareAccount && $account->isUsable()) {
+                $creds = $account->credentials();
+                $cf = $settings->replicate();
+                $cf->cloudflare_api_token = $creds['token'];
+                $cf->cloudflare_account_id = $creds['account_id'];
+                $cf->cloudflare_account_name = $creds['name'];
+
+                return $cf;
+            }
+        }
+
         $cf = $settings->replicate();
         $token = CloudflareClient::normalizeApiToken((string) ($offer->cloudflare_api_token ?: $settings->cloudflare_api_token));
         $accountId = trim((string) ($offer->cloudflare_account_id ?: $settings->cloudflare_account_id));

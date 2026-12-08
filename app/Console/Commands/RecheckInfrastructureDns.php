@@ -26,6 +26,7 @@ class RecheckInfrastructureDns extends Command
                 'domain',
                 'status',
                 'availability_status',
+                'availability_error',
                 'provision_infrastructure',
                 'infra_status',
                 'infra_meta',
