@@ -5,7 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\StoreProxyServerRequest;
 use App\Http\Requests\UpdateProxyServerRequest;
 use App\Models\ProxyServer;
-use App\Services\EdgeProxyService;
+use App\Services\ProxyHealthMonitor;
 use Illuminate\Http\RedirectResponse;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -74,9 +74,9 @@ class ProxyServerController extends Controller
             ->with('success', "{$label} видалено. Офери на ньому лишаються, поки їх не перекинеш назад на CF.");
     }
 
-    public function check(ProxyServer $proxyServer, EdgeProxyService $edge): RedirectResponse
+    public function check(ProxyServer $proxyServer, ProxyHealthMonitor $monitor): RedirectResponse
     {
-        $result = $this->persistHealth($proxyServer, $edge);
+        $result = $monitor->check($proxyServer);
 
         return redirect()
             ->route('proxy-servers.index')
@@ -86,12 +86,12 @@ class ProxyServerController extends Controller
             );
     }
 
-    public function checkAll(EdgeProxyService $edge): RedirectResponse
+    public function checkAll(ProxyHealthMonitor $monitor): RedirectResponse
     {
         $ok = 0;
         $fail = 0;
         foreach (ProxyServer::query()->orderBy('id')->get() as $server) {
-            $result = $this->persistHealth($server, $edge);
+            $result = $monitor->check($server);
             if ($result['ok'] ?? false) {
                 $ok++;
             } else {
@@ -107,24 +107,5 @@ class ProxyServerController extends Controller
                     ? "Усі проксі OK ({$ok})."
                     : "Перевірка: {$ok} OK, {$fail} down.",
             );
-    }
-
-    /**
-     * @return array{ok: bool, message: string}
-     */
-    private function persistHealth(ProxyServer $proxyServer, EdgeProxyService $edge): array
-    {
-        $result = $edge->checkHealth($proxyServer);
-        $ok = (bool) ($result['ok'] ?? false);
-
-        $proxyServer->forceFill([
-            'health' => [
-                'status' => $ok ? 'ok' : 'down',
-                'checked_at' => now()->timezone('Europe/Kyiv')->format('Y-m-d H:i'),
-                'message' => $result['message'] ?? null,
-            ],
-        ])->save();
-
-        return $result;
     }
 }
