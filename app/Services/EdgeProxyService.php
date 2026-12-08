@@ -102,6 +102,7 @@ class EdgeProxyService
 
         if ($useCloudflare && $zoneId !== '') {
             $this->cloudflare->setRootARecords($cf, $zoneId, $domain, $proxy->host, false);
+            $this->greyProxyOnOtherOwnedZones($offer, $settings, $cf, $zoneId, $domain, $proxy->host);
 
             if ($nameservers !== []) {
                 try {
@@ -475,6 +476,49 @@ class EdgeProxyService
         }
 
         return ProxyServer::query()->where('host', $ip)->first();
+    }
+
+    /**
+     * Spare-zone attach must also grey the still-live previous CF zone, otherwise
+     * public NS stay on orange anycast and the phishing interstitial remains.
+     */
+    private function greyProxyOnOtherOwnedZones(
+        Offer $offer,
+        UserSetting $settings,
+        UserSetting $preferred,
+        string $skipZoneId,
+        string $domain,
+        string $proxyIp,
+    ): void {
+        $preferredToken = CloudflareClient::normalizeApiToken((string) $preferred->cloudflare_api_token);
+        $sets = [];
+
+        $offerToken = CloudflareClient::normalizeApiToken((string) ($offer->cloudflare_api_token ?: $settings->cloudflare_api_token));
+        if ($offerToken !== '' && $offerToken !== $preferredToken) {
+            $sets[] = $this->cfSettings($settings, $offerToken);
+        }
+
+        $primary = $settings->cloudflareSlotCredentials('primary');
+        $primaryToken = CloudflareClient::normalizeApiToken((string) ($primary['token'] ?? ''));
+        if ($primaryToken !== '' && $primaryToken !== $preferredToken && $primaryToken !== $offerToken) {
+            $sets[] = $this->cfSettings($settings, $primaryToken);
+        }
+
+        foreach ($sets as $probe) {
+            try {
+                $zone = $this->cloudflare->findZone($probe, $domain);
+            } catch (\Throwable) {
+                continue;
+            }
+            $zid = trim((string) ($zone['zone_id'] ?? ''));
+            if ($zid === '' || $zid === $skipZoneId) {
+                continue;
+            }
+            try {
+                $this->cloudflare->setRootARecords($probe, $zid, $domain, $proxyIp, false);
+            } catch (\Throwable) {
+            }
+        }
     }
 
     private function cfSettings(UserSetting $settings, string $token): UserSetting

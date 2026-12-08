@@ -159,6 +159,7 @@ class SwitchOfferEdgeTest extends TestCase
         });
 
         $cloudflare = Mockery::mock(CloudflareClient::class);
+        $cloudflare->shouldReceive('findZone')->andReturn(null);
         $cloudflare->shouldReceive('ensureZone')
             ->once()
             ->andReturnUsing(function (UserSetting $settings) {

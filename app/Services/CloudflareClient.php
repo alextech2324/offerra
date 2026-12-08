@@ -154,6 +154,12 @@ class CloudflareClient
     ): void {
         $this->ensureARecord($settings, $zoneId, $domain, '@', $ip, $proxied);
         $this->ensureARecord($settings, $zoneId, $domain, 'www', $ip, $proxied);
+        if (! $proxied) {
+            // Orange CF synthesizes AAAA; grey proxy is IPv4-only. Leftover AAAA
+            // keeps browsers on Cloudflare anycast (phishing interstitial).
+            $this->deleteRecordsOfType($settings, $zoneId, $domain, 'AAAA');
+            $this->deleteRecordsOfType($settings, $zoneId, 'www.'.$domain, 'AAAA');
+        }
     }
 
     /**
@@ -221,6 +227,35 @@ class CloudflareClient
 
         /** @var list<array<string, mixed>> */
         return is_array($response['result'] ?? null) ? $response['result'] : [];
+    }
+
+    public function deleteRecordsOfType(UserSetting $settings, string $zoneId, string $name, string $type): int
+    {
+        $zoneId = trim($zoneId);
+        $type = strtoupper(trim($type));
+        if ($zoneId === '' || $type === '') {
+            return 0;
+        }
+
+        $response = $this->request($settings, 'GET', '/zones/'.$zoneId.'/dns_records', [
+            'type' => $type,
+            'name' => $name,
+        ]);
+        $records = is_array($response['result'] ?? null) ? $response['result'] : [];
+        $deleted = 0;
+        foreach ($records as $record) {
+            if (! is_array($record) || strtoupper((string) ($record['type'] ?? '')) !== $type) {
+                continue;
+            }
+            $id = trim((string) ($record['id'] ?? ''));
+            if ($id === '') {
+                continue;
+            }
+            $this->request($settings, 'DELETE', '/zones/'.$zoneId.'/dns_records/'.$id);
+            $deleted++;
+        }
+
+        return $deleted;
     }
 
     public function setARecordsProxied(UserSetting $settings, string $zoneId, string $domain, bool $proxied): void

@@ -495,4 +495,45 @@ class CloudflareClientTest extends TestCase
         Http::assertNotSent(fn ($request) => $request->method() === 'POST'
             && str_contains($request->url(), '/dns_records'));
     }
+
+    public function test_grey_root_a_records_delete_aaaa(): void
+    {
+        Http::fake(function ($request) {
+            $url = $request->url();
+            $type = (string) ($request->data()['type'] ?? '');
+            if ($request->method() === 'GET' && str_contains($url, '/dns_records') && $type === 'AAAA') {
+                $name = (string) ($request->data()['name'] ?? '');
+                $id = str_starts_with($name, 'www.') ? 'www-aaaa' : 'apex-aaaa';
+
+                return Http::response([
+                    'success' => true,
+                    'result' => [[
+                        'id' => $id,
+                        'type' => 'AAAA',
+                        'content' => '2606:4700::1',
+                    ]],
+                ]);
+            }
+            if ($request->method() === 'GET' && str_contains($url, '/dns_records')) {
+                return Http::response(['success' => true, 'result' => []]);
+            }
+            if (in_array($request->method(), ['POST', 'DELETE'], true) && str_contains($url, '/dns_records')) {
+                return Http::response(['success' => true, 'result' => []]);
+            }
+
+            return Http::response(['success' => false], 500);
+        });
+
+        $settings = new UserSetting([
+            'cloudflare_api_token' => 'cf-token',
+            'cloudflare_account_id' => 'acct',
+        ]);
+
+        (new CloudflareClient)->setRootARecords($settings, 'zone123', 'kalyndraxa.org', '192.142.46.149', false);
+
+        Http::assertSent(fn ($request) => $request->method() === 'DELETE'
+            && str_ends_with($request->url(), '/dns_records/apex-aaaa'));
+        Http::assertSent(fn ($request) => $request->method() === 'DELETE'
+            && str_ends_with($request->url(), '/dns_records/www-aaaa'));
+    }
 }
