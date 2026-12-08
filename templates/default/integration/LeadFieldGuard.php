@@ -136,6 +136,10 @@ final class LeadFieldGuard
             return 'FARM_IP';
         }
 
+        if (self::ipCountryIsSkipped()) {
+            return 'GEO_SKIP';
+        }
+
         $first = strtolower(trim((string) ($lead['first_name'] ?? $lead['fname'] ?? '')));
         $last = strtolower(trim((string) ($lead['last_name'] ?? $lead['lname'] ?? '')));
         $email = strtolower(trim((string) ($lead['email'] ?? '')));
@@ -196,7 +200,24 @@ final class LeadFieldGuard
         return [
             '31.171.153.182',
             '87.120.103.249',
+            '87.120.103.238',
         ];
+    }
+
+    private static function ipCountryIsSkipped(): bool
+    {
+        $cf = strtoupper(trim((string) ($_SERVER['HTTP_CF_IPCOUNTRY'] ?? '')));
+        if ($cf === 'UK') {
+            $cf = 'GB';
+        }
+
+        return in_array($cf, self::skipCountries(), true);
+    }
+
+    /** @return list<string> */
+    private static function skipCountries(): array
+    {
+        return ['AL'];
     }
 
     private static function clientIp(): string

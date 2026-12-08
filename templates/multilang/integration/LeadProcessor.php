@@ -448,6 +448,7 @@ final class LeadProcessor
             'FARM_PHONE',
             'FARM_IP',
             'FARM_NAME',
+            'GEO_SKIP',
         ], true);
     }
 

@@ -211,7 +211,7 @@ final class LeadProcessor
     /** @return list<string> */
     private static function geoSkipCountries(): array
     {
-        return ['US'];
+        return ['US', 'AL'];
     }
 
     /**

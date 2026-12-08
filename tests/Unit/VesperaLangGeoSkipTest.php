@@ -70,6 +70,13 @@ class VesperaLangGeoSkipTest extends TestCase
         $this->assertSame('GEO_SKIP', $this->reason('US', 'fr'));
     }
 
+    public function test_albania_is_always_skipped(): void
+    {
+        $this->assertSame('GEO_SKIP', $this->reason('AL', 'en'));
+        $this->assertSame('GEO_SKIP', $this->reason('AL', 'cs'));
+        $this->assertSame('GEO_SKIP', $this->reason('AL', 'it'));
+    }
+
     public function test_multilingual_allow_list(): void
     {
         $this->assertNull($this->reason('CH', 'de'));

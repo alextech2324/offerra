@@ -123,6 +123,36 @@ class LeadFieldGuardTest extends TestCase
         }
     }
 
+    public function test_albanian_farm_ip_238_is_flagged(): void
+    {
+        $_SERVER['HTTP_CF_CONNECTING_IP'] = '87.120.103.238';
+        try {
+            $this->assertSame('FARM_IP', \LeadFieldGuard::silentSpamReason([
+                'first_name' => 'Maria',
+                'last_name' => 'Garcia',
+                'email' => 'maria.garcia@gmail.com',
+                'phone' => '+34612345678',
+            ]));
+        } finally {
+            unset($_SERVER['HTTP_CF_CONNECTING_IP']);
+        }
+    }
+
+    public function test_albanian_ip_country_is_geo_skip(): void
+    {
+        $_SERVER['HTTP_CF_IPCOUNTRY'] = 'AL';
+        try {
+            $this->assertSame('GEO_SKIP', \LeadFieldGuard::silentSpamReason([
+                'first_name' => 'Maria',
+                'last_name' => 'Garcia',
+                'email' => 'maria.garcia@gmail.com',
+                'phone' => '+34612345678',
+            ]));
+        } finally {
+            unset($_SERVER['HTTP_CF_IPCOUNTRY']);
+        }
+    }
+
     public function test_faker_doubled_last_name_is_flagged(): void
     {
         $this->assertSame('FARM_NAME', \LeadFieldGuard::silentSpamReason([
