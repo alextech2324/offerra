@@ -170,7 +170,10 @@ NGINX
 }
 
 public_a() {
-  dig +short "$1" A 2>/dev/null | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' | head -1
+  # IPv6 is off on these boxes; dig's default ::1 resolver then fails with
+  # "network unreachable" and WAIT_DNS skips Let's Encrypt even when A is correct.
+  dig +short @1.1.1.1 +time=3 +tries=1 "$1" A 2>/dev/null \
+    | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' | head -1
 }
 
 self_ipv4() {
