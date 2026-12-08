@@ -9,7 +9,7 @@ use RuntimeException;
 /**
  * Edge-proxy pool. New proxy attachments pick the box with the fewest offers
  * of the same brand, then the least total load — same idea as OriginPool.
- * An offer stays on its edge_proxy_id until an admin (or rebalance) moves it.
+ * An offer stays on its edge_proxy_id until an admin, rebalance, or auto-evac moves it.
  */
 class ProxyPool
 {
@@ -55,9 +55,9 @@ class ProxyPool
      * @param  list<int>  $offerIds
      * @return array<int, int> offer id => proxy id
      */
-    public function spread(array $offerIds): array
+    public function spread(array $offerIds, ?int $excludeId = null): array
     {
-        $candidates = $this->candidates();
+        $candidates = $this->candidates($excludeId);
         if ($candidates === []) {
             throw new RuntimeException('Немає доступних проксі в пулі.');
         }

@@ -138,6 +138,41 @@ class ProxyHealthMonitorTest extends TestCase
         $this->assertSame('recovery', $result['alert']);
     }
 
+    public function test_down_health_keeps_auto_evac_counters(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-12-08 14:30:00', 'Europe/Kyiv'));
+
+        $proxy = ProxyServer::query()->create([
+            'host' => '95.170.13.113',
+            'port' => 22,
+            'username' => 'root',
+            'password' => 'secret',
+            'is_active' => true,
+            'health' => [
+                'status' => 'down',
+                'down_since' => Carbon::parse('2026-12-08 14:00:00', 'Europe/Kyiv')->toIso8601String(),
+                'auto_evac_confirm_fails' => 2,
+                'auto_evac_last_confirm_at' => '2026-12-08T14:20:00+02:00',
+                'last_alert_kind' => 'down',
+            ],
+        ]);
+
+        $this->mock(EdgeProxyService::class, function ($mock): void {
+            $mock->shouldReceive('checkHealth')
+                ->once()
+                ->andReturn(['ok' => false, 'message' => 'still down']);
+        });
+        $this->mock(TelegramNotifier::class, function ($mock): void {
+            $mock->shouldReceive('send')->never();
+        });
+
+        app(ProxyHealthMonitor::class)->check($proxy);
+
+        $health = $proxy->fresh()->health;
+        $this->assertSame(2, (int) ($health['auto_evac_confirm_fails'] ?? 0));
+        $this->assertSame('2026-12-08T14:20:00+02:00', $health['auto_evac_last_confirm_at'] ?? null);
+    }
+
     public function test_artisan_checks_active_proxy(): void
     {
         $proxy = ProxyServer::query()->create([

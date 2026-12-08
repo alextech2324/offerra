@@ -51,6 +51,20 @@ class ProxyHealthMonitor
             ? $this->decideAlert($prevStatus, $status, $failStreak, $previous, $now, $downSince)
             : null;
 
+        $autoEvac = $status === 'down'
+            ? [
+                'auto_evac_confirm_fails' => (int) ($previous['auto_evac_confirm_fails'] ?? 0),
+                'auto_evac_last_confirm_at' => $previous['auto_evac_last_confirm_at'] ?? null,
+                'auto_evac_at' => $previous['auto_evac_at'] ?? null,
+                'auto_evac_error' => $previous['auto_evac_error'] ?? null,
+            ]
+            : [
+                'auto_evac_confirm_fails' => 0,
+                'auto_evac_last_confirm_at' => null,
+                'auto_evac_at' => null,
+                'auto_evac_error' => null,
+            ];
+
         $health = [
             'status' => $status,
             'checked_at' => $now->timezone('Europe/Kyiv')->format('Y-m-d H:i'),
@@ -59,6 +73,7 @@ class ProxyHealthMonitor
             'message' => $message,
             'last_alert_at' => $previous['last_alert_at'] ?? null,
             'last_alert_kind' => $previous['last_alert_kind'] ?? null,
+            ...$autoEvac,
         ];
 
         if ($alertKind !== null) {
