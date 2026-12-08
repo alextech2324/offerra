@@ -158,4 +158,46 @@ class LeadFieldGuardTest extends TestCase
             'phone' => '+447723581129',
         ]));
     }
+
+    public function test_outlook_plus_hex_tag_is_flagged(): void
+    {
+        $this->assertSame('FARM_EMAIL', \LeadFieldGuard::silentSpamReason([
+            'first_name' => 'Alan',
+            'last_name' => 'Hughes',
+            'email' => 'alanhughes702+911be5@outlook.com',
+            'phone' => '+447700900123',
+        ]));
+        $this->assertSame('FARM_EMAIL', \LeadFieldGuard::silentSpamReason([
+            'first_name' => 'Debbie',
+            'last_name' => 'Harland',
+            'email' => 'debbie.harland11+3460a4@outlook.com',
+            'phone' => '+447700900123',
+        ]));
+    }
+
+    public function test_real_outlook_plus_filter_is_not_farm_spam(): void
+    {
+        $this->assertNull(\LeadFieldGuard::silentSpamReason([
+            'first_name' => 'Maria',
+            'last_name' => 'Garcia',
+            'email' => 'maria.garcia+shopping@outlook.com',
+            'phone' => '+34612345678',
+        ]));
+        $this->assertNull(\LeadFieldGuard::silentSpamReason([
+            'first_name' => 'John',
+            'last_name' => 'Smith',
+            'email' => 'john.smith+2024@gmail.com',
+            'phone' => '+447700900123',
+        ]));
+    }
+
+    public function test_reused_uk_farm_phone_is_flagged(): void
+    {
+        $this->assertSame('FARM_PHONE', \LeadFieldGuard::silentSpamReason([
+            'first_name' => 'Alan',
+            'last_name' => 'Hughes',
+            'email' => 'alanhughes702@outlook.com',
+            'phone' => '+441514533976',
+        ]));
+    }
 }

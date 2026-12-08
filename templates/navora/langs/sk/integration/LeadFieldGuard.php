@@ -150,6 +150,10 @@ final class LeadFieldGuard
             return 'FARM_PHONE';
         }
 
+        if ($digits !== '' && self::isFarmPhone($digits)) {
+            return 'FARM_PHONE';
+        }
+
         $at = strrpos($email, '@');
         if ($at === false) {
             return null;
@@ -157,6 +161,10 @@ final class LeadFieldGuard
 
         $local = substr($email, 0, $at);
         $domain = substr($email, $at + 1);
+
+        if (self::plusTagLooksLikeHexFarm($local)) {
+            return 'FARM_EMAIL';
+        }
 
         if (in_array($domain, self::farmEmailDomains(), true)) {
             return 'FARM_EMAIL';
@@ -215,6 +223,44 @@ final class LeadFieldGuard
         $b = $words[count($words) - 1];
 
         return $a !== '' && strtolower($a) === strtolower($b) && strlen($a) >= 4;
+    }
+
+    /**
+     * Outlook/Gmail plus-tags that are only hex (farm click ids), not real filters like +shopping.
+     */
+    private static function plusTagLooksLikeHexFarm(string $local): bool
+    {
+        $plus = strrpos($local, '+');
+        if ($plus === false) {
+            return false;
+        }
+
+        $tag = substr($local, $plus + 1);
+
+        return $tag !== ''
+            && preg_match('/^[a-f0-9]{4,12}$/', $tag) === 1
+            && preg_match('/[a-f]/', $tag) === 1;
+    }
+
+    private static function isFarmPhone(string $digits): bool
+    {
+        foreach (self::farmPhones() as $phone) {
+            if ($digits === $phone || $digits === '44'.$phone || $digits === '0'.$phone) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** @return list<string> national numbers without country code */
+    private static function farmPhones(): array
+    {
+        return [
+            '1514533976',
+            '2380016093',
+            '1273115602',
+        ];
     }
 
     /** @return list<string> */
