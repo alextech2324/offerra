@@ -30,6 +30,7 @@ mkdir -p /usr/local/bin
 cat > /usr/local/bin/offerra-fix-dns.sh <<'EOF'
 #!/bin/bash
 chattr -i /etc/resolv.conf 2>/dev/null || true
+rm -f /etc/resolv.conf
 printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' > /etc/resolv.conf
 chattr +i /etc/resolv.conf 2>/dev/null || true
 EOF
@@ -151,6 +152,18 @@ valid_ip() {
 
 site_path() {
   echo "/etc/nginx/sites-available/offerra-$1.conf"
+}
+
+ensure_resolv() {
+  # systemd-resolved is masked; a dangling resolv.conf symlink leaves certbot
+  # unable to resolve acme-v02.api.letsencrypt.org.
+  if grep -qE '^[[:space:]]*nameserver[[:space:]]+[0-9]' /etc/resolv.conf 2>/dev/null; then
+    return 0
+  fi
+  chattr -i /etc/resolv.conf 2>/dev/null || true
+  rm -f /etc/resolv.conf
+  printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' > /etc/resolv.conf
+  chattr +i /etc/resolv.conf 2>/dev/null || true
 }
 
 ensure_acme_webroot() {
@@ -275,6 +288,7 @@ case "$cmd" in
     exec 9>/var/lock/offerra-edge.lock
     flock -w 240 9
 
+    ensure_resolv
     ensure_acme_webroot
     ensure_default_ssl
     have_cert=0
@@ -346,6 +360,7 @@ case "$cmd" in
     echo "UNBOUND ${domain}"
     ;;
   health)
+    ensure_resolv
     ensure_acme_webroot
     ensure_default_ssl
     nginx -t >/dev/null && systemctl reload nginx || true
