@@ -164,11 +164,11 @@ class CloudflareAccountPoolTest extends TestCase
         );
     }
 
-    public function test_switch_job_keeps_spare_target_on_deploy_queue(): void
+    public function test_switch_job_runs_on_dns_queue_not_behind_creates(): void
     {
         $job = new SwitchOfferCloudflareJob(9, 'spare:4');
 
-        $this->assertSame('deploy', $job->queue);
+        $this->assertSame('dns', $job->queue);
         $this->assertSame('9:cf:spare:4', $job->uniqueId());
     }
 

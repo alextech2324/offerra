@@ -24,7 +24,8 @@ class SwitchOfferCloudflareJob implements ShouldBeUnique, ShouldQueue
         public int $offerId,
         public string $target,
     ) {
-        $this->onQueue('deploy');
+        // Not `deploy`: create/provision must not starve CF abuse hops.
+        $this->onQueue('dns');
     }
 
     public function uniqueId(): string
