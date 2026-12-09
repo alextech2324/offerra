@@ -12,6 +12,7 @@ use App\Jobs\RebindOfferDnsJob;
 use App\Jobs\RecheckInfrastructureDnsJob;
 use App\Jobs\ScanDownOffersJob;
 use App\Jobs\SubmitOfferToGscJob;
+use App\Jobs\SwitchOfferEdgeJob;
 use App\Jobs\SyncOfferRegistrarStatusJob;
 use App\Models\Offer;
 use App\Models\User;
@@ -36,6 +37,7 @@ class BackgroundJobQueueTest extends TestCase
         $this->assertSame('gsc', (new ScanDownOffersJob)->queue);
         $this->assertSame('deploy', (new DeployOfferJob(1))->queue);
         $this->assertSame('dns', (new RecheckInfrastructureDnsJob(1))->queue);
+        $this->assertSame('edge', (new SwitchOfferEdgeJob(1, 'proxy:1'))->queue);
         $this->assertSame('dns', (new EvaluatePhishingEscalationJob(1))->queue);
         $this->assertSame('dns', (new SyncOfferRegistrarStatusJob(1))->queue);
         $this->assertSame('registrar-status:1', (new SyncOfferRegistrarStatusJob(1))->uniqueId());

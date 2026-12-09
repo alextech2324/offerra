@@ -219,6 +219,26 @@ if not dns.exists() or "--queue=dns" not in dns.read_text() or "numprocs=6" not 
 else:
     print("supervisor: dns workers already configured")
 
+edge = Path("/etc/supervisor/conf.d/offerra-edge.conf")
+edge_body = """[program:offerra-edge-worker]
+process_name=%(program_name)s_%(process_num)02d
+command=php /var/www/offerra/artisan queue:work database --queue=edge --sleep=1 --tries=50 --max-time=3600
+autostart=true
+autorestart=true
+stopasgroup=true
+killasgroup=true
+user=www-data
+numprocs=4
+redirect_stderr=true
+stdout_logfile=/var/www/offerra/storage/logs/edge-worker.log
+stopwaitsecs=3600
+"""
+if not edge.exists() or "--queue=edge" not in edge.read_text() or "numprocs=4" not in edge.read_text():
+    edge.write_text(edge_body)
+    print("supervisor: wrote offerra-edge.conf")
+else:
+    print("supervisor: edge workers already configured")
+
 purge = Path("/etc/supervisor/conf.d/offerra-purge.conf")
 if not purge.exists() or "--queue=purge" not in purge.read_text():
     purge.write_text("""[program:offerra-purge-worker]
@@ -246,6 +266,13 @@ if ! supervisorctl status offerra-dns-worker:* 2>/dev/null | grep -q offerra-dns
   supervisorctl reread
   supervisorctl update
   supervisorctl start offerra-dns-worker:* || true
+fi
+if ! supervisorctl status offerra-edge-worker:* 2>/dev/null | grep -q offerra-edge-worker_03; then
+  supervisorctl stop offerra-edge-worker:* || true
+  supervisorctl remove offerra-edge-worker || true
+  supervisorctl reread
+  supervisorctl update
+  supervisorctl start offerra-edge-worker:* || true
 fi`,
     { timeoutMs: 180000, allowFail: true },
   );
@@ -253,18 +280,21 @@ fi`,
     conn,
     [
       "supervisorctl stop offerra-deploy-worker:* || true",
+      "supervisorctl stop offerra-dns-worker:* || true",
       "cd /var/www/offerra && php <<'PHP'",
       "<?php",
       "require 'vendor/autoload.php';",
       "$app = require 'bootstrap/app.php';",
       "$app->make(Illuminate\\Contracts\\Console\\Kernel::class)->bootstrap();",
-      "$a = Illuminate\\Support\\Facades\\DB::table('jobs')->whereIn('queue', ['default', 'deploy'])->whereNull('reserved_at')->where(function ($q) { $q->where('payload', 'like', '%RecheckInfrastructureDnsJob%')->orWhere('payload', 'like', '%RebindOfferDnsJob%')->orWhere('payload', 'like', '%SwitchOfferEdgeJob%'); })->update(['queue' => 'dns']);",
+      "$a = Illuminate\\Support\\Facades\\DB::table('jobs')->whereIn('queue', ['default', 'deploy'])->whereNull('reserved_at')->where(function ($q) { $q->where('payload', 'like', '%RecheckInfrastructureDnsJob%')->orWhere('payload', 'like', '%RebindOfferDnsJob%'); })->update(['queue' => 'dns']);",
+      "$c = Illuminate\\Support\\Facades\\DB::table('jobs')->whereIn('queue', ['default', 'deploy', 'dns'])->where('payload', 'like', '%SwitchOfferEdgeJob%')->update(['queue' => 'edge', 'reserved_at' => null]);",
       "$b = Illuminate\\Support\\Facades\\DB::table('jobs')->where('queue', 'deploy')->whereNull('reserved_at')->where('payload', 'like', '%PurgeOfferFromOriginJob%')->update(['queue' => 'purge']);",
-      'echo "moved recheck={$a} purge={$b}\\n";',
+      'echo "moved recheck={$a} purge={$b} edge={$c}\\n";',
       "PHP",
       "supervisorctl restart offerra-deploy-worker:*",
       "supervisorctl restart offerra-worker:*",
       "supervisorctl restart offerra-dns-worker:*",
+      "supervisorctl restart offerra-edge-worker:*",
       "supervisorctl restart offerra-purge-worker:*",
     ].join("\n"),
     { timeoutMs: 180000, allowFail: true },

@@ -66,7 +66,7 @@ class SwitchOfferEdgeTest extends TestCase
             ])
             ->assertRedirect();
 
-        Queue::assertPushedOn('dns', SwitchOfferEdgeJob::class);
+        Queue::assertPushedOn('edge', SwitchOfferEdgeJob::class);
         Queue::assertPushed(SwitchOfferEdgeJob::class, function (SwitchOfferEdgeJob $job) use ($offer, $proxy) {
             return $job->offerId === $offer->id && $job->target === 'proxy:'.$proxy->id;
         });

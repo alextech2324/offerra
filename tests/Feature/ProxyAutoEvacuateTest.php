@@ -68,7 +68,7 @@ class ProxyAutoEvacuateTest extends TestCase
         $this->assertFalse($dead->is_active);
         $this->assertNotEmpty($dead->health['auto_evac_at'] ?? null);
 
-        Queue::assertPushedOn('dns', SwitchOfferEdgeJob::class);
+        Queue::assertPushedOn('edge', SwitchOfferEdgeJob::class);
         Queue::assertPushed(SwitchOfferEdgeJob::class, function (SwitchOfferEdgeJob $job) use ($offer, $live) {
             return $job->offerId === $offer->id && $job->target === 'proxy:'.$live->id;
         });

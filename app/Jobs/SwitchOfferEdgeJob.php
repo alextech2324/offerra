@@ -24,7 +24,10 @@ class SwitchOfferEdgeJob implements ShouldBeUnique, ShouldQueue
         public int $offerId,
         public string $target,
     ) {
-        $this->onQueue('dns');
+        // Own queue: RecheckInfrastructureDnsJob (certs) must not sit behind
+        // hundreds of 10-minute hops on `dns`. Edge workers bind one-at-a-time
+        // per box anyway; Recheck needs the dns workers free.
+        $this->onQueue('edge');
     }
 
     public function uniqueId(): string
