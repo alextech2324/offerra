@@ -216,6 +216,11 @@ class InfrastructureProvisioner
 
         $options = InfrastructureOptions::forOffer($offer);
         $meta = array_merge($offer->infra_meta ?? [], ['options' => $options]);
+        if (($meta['edge'] ?? '') === 'proxy') {
+            $this->keepProxyGreyOnLiveZone($offer, $meta);
+
+            return;
+        }
         $domain = strtolower(trim($offer->domain));
         $serverIp = $this->expectedPublicARecord($offer, $settings, $options, $meta);
 
@@ -705,6 +710,13 @@ class InfrastructureProvisioner
      */
     public function syncLiveZoneOriginA(Offer $offer, string $ip): bool
     {
+        $meta = is_array($offer->infra_meta) ? $offer->infra_meta : [];
+        if (($meta['edge'] ?? '') === 'proxy') {
+            $this->keepProxyGreyOnLiveZone($offer, $meta);
+
+            return true;
+        }
+
         $ip = trim($ip);
         if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) === false) {
             return false;
@@ -751,6 +763,9 @@ class InfrastructureProvisioner
     ): bool {
         $liveNs = $this->publicDns->nameservers($domain);
         if ($liveNs === []) {
+            return false;
+        }
+        if (($meta['edge'] ?? '') === 'proxy') {
             return false;
         }
 
@@ -817,6 +832,51 @@ class InfrastructureProvisioner
         }
 
         return true;
+    }
+
+    /**
+     * Proxy attach often creates a pending spare-CF zone while public NS still
+     * serve the previous orange zone. Recheck used to rewrite that live zone to
+     * origin A + proxied=true, which puts the phishing interstitial back.
+     *
+     * @param  array<string, mixed>  $meta
+     */
+    private function keepProxyGreyOnLiveZone(Offer $offer, array $meta): void
+    {
+        $offer->loadMissing('user.settings');
+        $proxyIp = trim((string) ($meta['edge_ip'] ?? ''));
+        if (filter_var($proxyIp, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) === false) {
+            return;
+        }
+
+        $domain = strtolower(trim((string) $offer->domain));
+        $liveNs = $this->publicDns->nameservers($domain);
+        $candidates = $this->cloudflareSettingsCandidates($offer);
+        $live = $this->findCloudflareZoneMatchingNs($candidates, $domain, $liveNs);
+        if ($live === null) {
+            return;
+        }
+
+        $this->cloudflare->setRootARecords(
+            $live['settings'],
+            $live['zone_id'],
+            $domain,
+            $proxyIp,
+            false,
+        );
+
+        $meta['cloudflare_zone_id'] = $live['zone_id'];
+        $meta['nameservers'] = $live['nameservers'];
+        $meta['dns'] = 'done';
+        $meta['dns_via'] = 'records';
+        $meta['dynadot_ns'] = 'done';
+        unset($meta['dns_error'], $meta['dynadot_ns_error']);
+
+        $offer->update([
+            'infra_status' => 'ready',
+            'infra_error' => null,
+            'infra_meta' => $meta,
+        ]);
     }
 
     /**
