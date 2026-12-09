@@ -363,7 +363,11 @@ case "$cmd" in
     ensure_resolv
     ensure_acme_webroot
     ensure_default_ssl
-    nginx -t >/dev/null && systemctl reload nginx || true
+    if systemctl is-active --quiet nginx; then
+      nginx -t >/dev/null && systemctl reload nginx || true
+    else
+      nginx -t >/dev/null && systemctl start nginx || true
+    fi
     echo "nginx=$(systemctl is-active nginx)"
     echo "geoip_mmdb=$([ -f /usr/share/GeoIP/dbip-country-lite.mmdb ] && echo yes || echo no)"
     echo "certbot=$(command -v certbot >/dev/null && echo yes || echo no)"
