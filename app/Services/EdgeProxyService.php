@@ -439,7 +439,7 @@ class EdgeProxyService
         $lock = Cache::lock('edge-proxy-'.$proxy->id, 360);
 
         try {
-            $lock->block(300);
+            $lock->block(25);
         } catch (LockTimeoutException) {
             throw new RuntimeException('Проксі зараз зайнятий іншим доменом — повторіть.');
         }

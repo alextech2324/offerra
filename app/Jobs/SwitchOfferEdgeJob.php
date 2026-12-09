@@ -16,9 +16,9 @@ class SwitchOfferEdgeJob implements ShouldBeUnique, ShouldQueue
 
     public int $timeout = 600;
 
-    public int $tries = 2;
+    public int $tries = 50;
 
-    public int $uniqueFor = 900;
+    public int $uniqueFor = 3600;
 
     public function __construct(
         public int $offerId,
@@ -65,6 +65,12 @@ class SwitchOfferEdgeJob implements ShouldBeUnique, ShouldQueue
                 RecheckInfrastructureDnsJob::dispatch($offer->id)->delay(now()->addSeconds(20));
             }
         } catch (\Throwable $e) {
+            if (str_contains($e->getMessage(), 'зайнятий')) {
+                $this->release(20);
+
+                return;
+            }
+
             Log::error('Offer edge switch failed', [
                 'offer' => $this->offerId,
                 'domain' => $offer->domain ?? null,

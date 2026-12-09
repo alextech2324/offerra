@@ -362,4 +362,42 @@ class SwitchOfferEdgeTest extends TestCase
         $this->assertSame('skipped_parking_tld', $offer->infra_meta['dynadot_ns'] ?? null);
         $this->assertSame('proxy', $offer->infra_meta['edge'] ?? null);
     }
+
+    public function test_busy_proxy_does_not_mark_offer_failed(): void
+    {
+        $owner = User::factory()->create();
+        $owner->settings()->create([]);
+        $offer = Offer::query()->create([
+            'user_id' => $owner->id,
+            'folder' => 'busy-edge.live',
+            'brand' => 'Busy',
+            'domain' => 'busy-edge.live',
+            'geo' => 'IT',
+            'lang' => 'it',
+            'template' => 'default',
+            'status' => 'deployed',
+            'from_search_team' => false,
+            'provision_infrastructure' => true,
+            'infra_status' => 'ready',
+            'infra_meta' => ['deploy_host' => '10.0.0.8'],
+        ]);
+        $proxy = ProxyServer::query()->create([
+            'host' => '172.86.71.141',
+            'port' => 22,
+            'username' => 'root',
+            'password' => 'secret',
+            'is_active' => true,
+        ]);
+
+        $edge = Mockery::mock(EdgeProxyService::class);
+        $edge->shouldReceive('attach')
+            ->once()
+            ->andThrow(new \RuntimeException('Проксі зараз зайнятий іншим доменом — повторіть.'));
+
+        (new SwitchOfferEdgeJob($offer->id, 'proxy:'.$proxy->id))->handle($edge);
+
+        $offer->refresh();
+        $this->assertNull($offer->infra_error);
+        $this->assertArrayNotHasKey('edge_error', is_array($offer->infra_meta) ? $offer->infra_meta : []);
+    }
 }
