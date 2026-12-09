@@ -732,7 +732,7 @@ class OfferController extends Controller
         $poolAssignments = [];
         if ($action === 'switch_edge' && $edgeTarget === 'proxy') {
             try {
-                $poolAssignments = $proxyPool->spread($offers->pluck('id')->all());
+                $poolAssignments = $proxyPool->spread($offers->pluck('id')->all(), seedCurrentLoad: true);
             } catch (\RuntimeException $e) {
                 return redirect()
                     ->back()

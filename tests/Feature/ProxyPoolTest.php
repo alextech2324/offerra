@@ -65,6 +65,27 @@ class ProxyPoolTest extends TestCase
         $this->assertSame(2, $onB);
     }
 
+    public function test_spread_with_current_load_fills_empty_proxy_first(): void
+    {
+        $a = $this->proxy('10.1.0.1', 'Edge 1');
+        $b = $this->proxy('10.1.0.2', 'Edge 2');
+        $this->proxyOffer('old-a.live', 'Acme', $a);
+        $this->proxyOffer('old-b.live', 'Acme', $a);
+        $fresh = [
+            $this->plainOffer('new-1.live', 'Other'),
+            $this->plainOffer('new-2.live', 'Other'),
+        ];
+
+        $assignment = app(ProxyPool::class)->spread(
+            array_map(fn (Offer $o) => $o->id, $fresh),
+            seedCurrentLoad: true,
+        );
+
+        foreach ($assignment as $proxyId) {
+            $this->assertSame($b->id, $proxyId);
+        }
+    }
+
     public function test_rebalance_moves_only_offers_that_change_proxy(): void
     {
         $a = $this->proxy('10.1.0.1', 'Edge 1');

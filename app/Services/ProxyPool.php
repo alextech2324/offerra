@@ -51,11 +51,12 @@ class ProxyPool
     /**
      * Fair split of these offer ids across live proxies (brand, then load).
      * Starts from zero so a rebalance actually moves half off a saturated box.
+     * Pass $seedCurrentLoad so a bulk attach fills empty boxes first.
      *
      * @param  list<int>  $offerIds
      * @return array<int, int> offer id => proxy id
      */
-    public function spread(array $offerIds, ?int $excludeId = null): array
+    public function spread(array $offerIds, ?int $excludeId = null, bool $seedCurrentLoad = false): array
     {
         $candidates = $this->candidates($excludeId);
         if ($candidates === []) {
@@ -65,6 +66,9 @@ class ProxyPool
         $load = [];
         foreach ($candidates as $row) {
             $load[(int) $row['server']->id] = 0;
+        }
+        if ($seedCurrentLoad) {
+            $load = $this->currentLoadsByProxyId($load);
         }
 
         $offers = Offer::query()
@@ -88,7 +92,12 @@ class ProxyPool
                 $eligible[] = ['server' => $row['server'], 'offers' => $load[$id]];
             }
 
-            $target = $this->pickCandidate($eligible, $brandLoads[$brandKey] ?? []);
+            $loadValues = array_values($load);
+            $loadSpread = $loadValues === [] ? 0 : (max($loadValues) - min($loadValues));
+            $brandForPick = ($seedCurrentLoad && $loadSpread > 0)
+                ? []
+                : ($brandLoads[$brandKey] ?? []);
+            $target = $this->pickCandidate($eligible, $brandForPick);
             $targetId = (int) $target->id;
             $assignment[$offerId] = $targetId;
             $load[$targetId] = ($load[$targetId] ?? 0) + 1;
@@ -134,6 +143,30 @@ class ProxyPool
         }
 
         return $moves;
+    }
+
+    /**
+     * @param  array<int, int>  $load
+     * @return array<int, int>
+     */
+    private function currentLoadsByProxyId(array $load): array
+    {
+        Offer::query()
+            ->whereNotIn('status', ['archived', 'archiving', 'purging', 'teardown_failed'])
+            ->where('infra_meta->edge', 'proxy')
+            ->orderBy('id')
+            ->select(['id', 'infra_meta'])
+            ->chunkById(500, function ($chunk) use (&$load): void {
+                foreach ($chunk as $offer) {
+                    $meta = is_array($offer->infra_meta) ? $offer->infra_meta : [];
+                    $id = (int) ($meta['edge_proxy_id'] ?? 0);
+                    if ($id > 0 && array_key_exists($id, $load)) {
+                        $load[$id]++;
+                    }
+                }
+            });
+
+        return $load;
     }
 
     /**
