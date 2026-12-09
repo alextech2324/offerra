@@ -95,6 +95,24 @@ class OfferDnsStatusTest extends TestCase
         $this->assertSame('pending', $offer->dnsStatus());
     }
 
+    public function test_dns_status_reopens_when_proxy_offer_still_shows_phishing(): void
+    {
+        $offer = new Offer([
+            'provision_infrastructure' => true,
+            'infra_status' => 'ready',
+            'availability_status' => 'down',
+            'availability_error' => 'Cloudflare phishing interstitial',
+            'infra_meta' => [
+                'dns' => 'done',
+                'edge' => 'proxy',
+                'edge_ip' => '192.142.46.149',
+                'dynadot_ns' => 'done',
+            ],
+        ]);
+
+        $this->assertSame('pending', $offer->dnsStatus());
+    }
+
     public function test_dns_status_reopens_when_done_but_public_dns_is_nxdomain(): void
     {
         $offer = new Offer([

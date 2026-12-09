@@ -179,6 +179,38 @@ class BackgroundJobQueueTest extends TestCase
         Queue::assertPushedOn('dns', RecheckInfrastructureDnsJob::class);
     }
 
+    public function test_dns_recheck_command_retries_proxy_when_phishing_still_hangs(): void
+    {
+        Queue::fake();
+
+        $user = User::factory()->create();
+        Offer::query()->create([
+            'user_id' => $user->id,
+            'folder' => 'proxy-phish.test',
+            'brand' => 'ProxyPhish',
+            'domain' => 'proxy-phish.test',
+            'geo' => 'BR',
+            'lang' => 'pt',
+            'template' => 'default',
+            'status' => 'deployed',
+            'from_search_team' => false,
+            'provision_infrastructure' => true,
+            'infra_status' => 'ready',
+            'availability_status' => 'down',
+            'availability_error' => 'Cloudflare phishing interstitial',
+            'infra_meta' => [
+                'dns' => 'done',
+                'edge' => 'proxy',
+                'edge_ip' => '192.142.46.149',
+                'dynadot_ns' => 'done',
+            ],
+        ]);
+
+        $this->artisan('offers:recheck-infra-dns')->assertSuccessful();
+
+        Queue::assertPushedOn('dns', RecheckInfrastructureDnsJob::class);
+    }
+
     public function test_pending_gsc_command_moves_jobs_and_queues_live_offers(): void
     {
         Queue::fake();

@@ -215,6 +215,11 @@ class Offer extends Model
                 && (
                     str_starts_with($this->availability_error, 'No A record')
                     || str_starts_with($this->availability_error, 'NXDOMAIN')
+                    || (
+                        str_contains($this->availability_error, 'phishing')
+                        && is_array($this->infra_meta)
+                        && ($this->infra_meta['edge'] ?? '') === 'proxy'
+                    )
                 )
             ) {
                 return 'pending';
