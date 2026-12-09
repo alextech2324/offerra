@@ -1716,85 +1716,92 @@ export default function OffersIndex({
                 </div>
             )}
 
-            {isAdmin && abuseCount > 0 && (
-                <div className="cf-abuse-banner" role="status">
-                    <button
-                        type="button"
-                        className="cf-abuse-banner__text"
-                        onClick={() => reloadOffers({ availability: 'abuse' })}
-                        title="Показати лише офери з Cloudflare abuse"
-                    >
-                        <span className="availability-dot availability-dot--abuse" aria-hidden="true" />
-                        <strong>{abuseCount}</strong>
-                        {' '}
-                        оферів з Cloudflare abuse — анонім іде на запасний CF і інший сервер, компанія в архів.
-                    </button>
-                    <button
-                        type="button"
-                        className="btn btn-sm cf-abuse-banner__archive"
-                        disabled={archivingAbuse}
-                        onClick={archiveAllAbuse}
-                    >
-                        {archivingAbuse ? 'Запуск…' : 'Заархівувати всі'}
-                    </button>
-                </div>
-            )}
+            {(isAdmin && abuseCount > 0)
+                || whoisBanner?.holdCount > 0
+                || (whoisBanner?.accounts?.length ?? 0) > 0
+                || downCount > 0 ? (
+                <div className="offers-status-banners">
+                    {isAdmin && abuseCount > 0 && (
+                        <div className="cf-abuse-banner" role="status">
+                            <button
+                                type="button"
+                                className="cf-abuse-banner__text"
+                                onClick={() => reloadOffers({ availability: 'abuse' })}
+                                title="Показати лише офери з Cloudflare abuse. Анонім іде на запасний CF і інший сервер, компанія в архів."
+                            >
+                                <span className="availability-dot availability-dot--abuse" aria-hidden="true" />
+                                <strong>{abuseCount}</strong>
+                                {' '}
+                                CF abuse — анонім → запасний CF, компанія → архів
+                            </button>
+                            <button
+                                type="button"
+                                className="btn btn-sm cf-abuse-banner__archive"
+                                disabled={archivingAbuse}
+                                onClick={archiveAllAbuse}
+                            >
+                                {archivingAbuse ? 'Запуск…' : 'Архів'}
+                            </button>
+                        </div>
+                    )}
 
-            {(whoisBanner?.holdCount > 0 || (whoisBanner?.accounts?.length ?? 0) > 0) && (
-                <div className="whois-banner" role="status">
-                    <div className="whois-banner__text">
-                        {whoisBanner.holdCount > 0 ? (
-                            <>
-                                <strong>{whoisBanner.holdCount}</strong>
+                    {(whoisBanner?.holdCount > 0 || (whoisBanner?.accounts?.length ?? 0) > 0) && (
+                        <div className="whois-banner" role="status">
+                            <div
+                                className="whois-banner__text"
+                                title={whoisBanner.holdCount > 0
+                                    ? 'Підтвердіть контакт у Dynadot: My Domains → Contact Records → gTLD Verification'
+                                    : 'Підтвердіть WHOIS у кабінеті Dynadot, інакше домени сядуть на hold'}
+                            >
+                                {whoisBanner.holdCount > 0 ? (
+                                    <>
+                                        <strong>{whoisBanner.holdCount}</strong>
+                                        {' '}
+                                        на hold — gTLD Verification
+                                        {whoisBanner.accounts?.length
+                                            ? ` · ${whoisBanner.accounts.join(', ')}`
+                                            : ''}
+                                    </>
+                                ) : (
+                                    <>
+                                        WHOIS не підтверджений
+                                        {' '}
+                                        <strong>{(whoisBanner.accounts ?? []).join(', ')}</strong>
+                                    </>
+                                )}
+                            </div>
+                            {whoisBanner.holdCount > 0 && (
+                                <button
+                                    type="button"
+                                    className="btn btn-sm"
+                                    onClick={() => reloadOffers({ availability: 'whois' })}
+                                >
+                                    Показати
+                                </button>
+                            )}
+                        </div>
+                    )}
+
+                    {downCount > 0 && (
+                        <div className="down-scan-banner" role="status">
+                            <div className="down-scan-banner__text">
+                                <span className="availability-dot availability-dot--down" aria-hidden="true" />
+                                <strong>{downCount}</strong>
                                 {' '}
-                                оферів на hold — треба підтвердити контакт у кабінеті Dynadot
-                                {' '}
-                                (My Domains → Contact Records → gTLD Verification)
-                                {whoisBanner.accounts?.length
-                                    ? `. Акаунт: ${whoisBanner.accounts.join(', ')}`
-                                    : ''}
-                                .
-                            </>
-                        ) : (
-                            <>
-                                Контакт Dynadot
-                                {' '}
-                                <strong>{(whoisBanner.accounts ?? []).join(', ')}</strong>
-                                {' '}
-                                не підтверджений. Підтвердіть WHOIS у кабінеті, інакше домени сядуть на hold.
-                            </>
-                        )}
-                    </div>
-                    {whoisBanner.holdCount > 0 && (
-                        <button
-                            type="button"
-                            className="btn btn-sm"
-                            onClick={() => reloadOffers({ availability: 'whois' })}
-                        >
-                            Показати
-                        </button>
+                                червоних — сайт не відкривається
+                            </div>
+                            <button
+                                type="button"
+                                className="btn btn-primary btn-sm"
+                                disabled={scanningDown}
+                                onClick={scanAllDown}
+                            >
+                                {scanningDown ? 'Запуск…' : 'Перевірити'}
+                            </button>
+                        </div>
                     )}
                 </div>
-            )}
-
-            {downCount > 0 && (
-                <div className="down-scan-banner" role="status">
-                    <div className="down-scan-banner__text">
-                        <span className="availability-dot availability-dot--down" aria-hidden="true" />
-                        <strong>{downCount}</strong>
-                        {' '}
-                        червоних оферів — сайт не відкривається з панелі.
-                    </div>
-                    <button
-                        type="button"
-                        className="btn btn-primary btn-sm"
-                        disabled={scanningDown}
-                        onClick={scanAllDown}
-                    >
-                        {scanningDown ? 'Запуск…' : 'Перевірити всі червоні'}
-                    </button>
-                </div>
-            )}
+            ) : null}
 
             {errors?.edit && (
                 <div className="card" style={{ marginBottom: '1rem', borderColor: '#f87171' }}>
