@@ -480,12 +480,20 @@ class OfferAvailabilityProbe
      */
     private function probeIps(string $domain, array $extraIps): array
     {
-        $merged = $this->mergeProbeIps($extraIps, $this->publicDns->aRecords($domain));
+        $proxyIps = [];
         foreach ($extraIps as $ip) {
-            if (ProxyServer::isKnownHost((string) $ip)) {
-                return $merged;
+            $ip = trim((string) $ip);
+            if (ProxyServer::isKnownHost($ip)) {
+                $proxyIps[] = $ip;
             }
         }
+        if ($proxyIps !== []) {
+            // CURLOPT_RESOLVE last-wins: a stale public A (old origin / CF
+            // anycast) after the proxy IP makes the probe hit the dead host.
+            return $this->mergeProbeIps($proxyIps, []);
+        }
+
+        $merged = $this->mergeProbeIps($extraIps, $this->publicDns->aRecords($domain));
 
         return InfrastructureDnsReadiness::preferCloudflareProxyIps($merged);
     }

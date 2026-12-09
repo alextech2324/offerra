@@ -2,12 +2,16 @@
 
 namespace Tests\Unit;
 
+use App\Models\ProxyServer;
 use App\Services\OfferAvailabilityProbe;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 class OfferAvailabilityProbeTest extends TestCase
 {
+    use RefreshDatabase;
+
     public function test_public_a_record_and_https_200_is_ok(): void
     {
         Http::fake(function ($request) {
@@ -220,5 +224,35 @@ class OfferAvailabilityProbeTest extends TestCase
 
         $this->assertTrue($result['ok']);
         $this->assertNull($result['error']);
+    }
+
+    public function test_known_proxy_edge_skips_stale_public_a(): void
+    {
+        ProxyServer::query()->create([
+            'host' => '192.142.46.149',
+            'port' => 22,
+            'username' => 'root',
+            'password' => 'secret',
+            'is_active' => true,
+        ]);
+
+        Http::fake(function ($request) {
+            $url = $request->url();
+            if (str_contains($url, 'dns-query') || str_contains($url, 'dns.google')) {
+                return Http::response([
+                    'Status' => 0,
+                    'Answer' => [['data' => '137.131.40.164']],
+                ]);
+            }
+
+            return Http::response('<html>lander</html>', 200);
+        });
+
+        $result = app(OfferAvailabilityProbe::class)
+            ->probeDomain('bystrozisk.live', ['192.142.46.149']);
+
+        $this->assertTrue($result['ok']);
+        $this->assertNull($result['error']);
+        Http::assertNotSent(fn ($request) => str_contains($request->url(), 'dns-query') || str_contains($request->url(), 'dns.google'));
     }
 }
