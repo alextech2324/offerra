@@ -47,6 +47,17 @@ net.ipv6.conf.lo.disable_ipv6 = 1
 EOF
 sysctl -p /etc/sysctl.d/99-offerra-ipv6.conf >/dev/null || true
 
+log "swap"
+if ! swapon --show | grep -q .; then
+  if [ ! -f /swapfile ]; then
+    fallocate -l 1G /swapfile || dd if=/dev/zero of=/swapfile bs=1M count=1024
+    chmod 600 /swapfile
+    mkswap /swapfile
+  fi
+  swapon /swapfile || true
+  grep -q '/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+fi
+
 log "geoip country db"
 mkdir -p /usr/share/GeoIP
 GEO_OK=0
@@ -69,6 +80,10 @@ fi
 
 mkdir -p /etc/nginx/conf.d /etc/nginx/sites-available /etc/nginx/sites-enabled /var/www/certbot
 rm -f /etc/nginx/sites-enabled/default
+cat > /etc/nginx/conf.d/offerra-hash.conf <<'NGINX'
+server_names_hash_max_size 4096;
+server_names_hash_bucket_size 128;
+NGINX
 
 if [ -f /usr/share/GeoIP/dbip-country-lite.mmdb ] && [ -e /usr/share/nginx/modules-available/mod-http-geoip2.conf -o -e /etc/nginx/modules-enabled/50-mod-http-geoip2.conf -o -e /usr/lib/nginx/modules/ngx_http_geoip2_module.so ]; then
   cat > /etc/nginx/conf.d/offerra-geoip.conf <<'NGINX'

@@ -134,8 +134,23 @@ class RecheckInfrastructureDnsJob implements ShouldBeUnique, ShouldQueue
             return true;
         }
 
-        $wait = str_contains($err, 'WAIT_DNS') ? 60 : 480;
+        return (time() - $last) >= self::proxySslRetryWaitSeconds($err);
+    }
 
-        return (time() - $last) >= $wait;
+    public static function proxySslRetryWaitSeconds(string $err): int
+    {
+        if (str_contains($err, 'WAIT_DNS')) {
+            return 60;
+        }
+
+        if (str_contains($err, 'зайнятий')) {
+            return 30;
+        }
+
+        if ($err === '') {
+            return 60;
+        }
+
+        return 480;
     }
 }
