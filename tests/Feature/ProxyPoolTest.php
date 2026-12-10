@@ -190,6 +190,38 @@ class ProxyPoolTest extends TestCase
         }
     }
 
+    public function test_rebalance_does_not_shuffle_already_even_proxies(): void
+    {
+        $a = $this->proxy('10.1.0.1', 'Edge 1');
+        $b = $this->proxy('10.1.0.2', 'Edge 2');
+        $this->proxyOffer('a.live', 'Acme', $a);
+        $this->proxyOffer('b.live', 'Acme', $a);
+        $this->proxyOffer('c.live', 'Acme', $b);
+        $this->proxyOffer('d.live', 'Acme', $b);
+
+        $this->assertSame([], app(ProxyPool::class)->rebalanceMoves());
+    }
+
+    public function test_rebalance_fills_empty_proxy_from_overflow_only(): void
+    {
+        $a = $this->proxy('10.1.0.1', 'Edge 1');
+        $b = $this->proxy('10.1.0.2', 'Edge 2');
+        $empty = $this->proxy('10.1.0.3', 'Edge 3');
+        foreach (['a', 'b', 'c', 'd'] as $name) {
+            $this->proxyOffer($name.'-a.live', 'Acme', $a);
+        }
+        foreach (['a', 'b', 'c', 'd'] as $name) {
+            $this->proxyOffer($name.'-b.live', 'Acme', $b);
+        }
+
+        $moves = app(ProxyPool::class)->rebalanceMoves();
+        $this->assertGreaterThanOrEqual(2, count($moves));
+        foreach ($moves as $row) {
+            $this->assertSame($empty->id, $row['to']->id);
+            $this->assertContains($row['from'], [$a->id, $b->id]);
+        }
+    }
+
     private function proxy(
         string $host,
         string $label,

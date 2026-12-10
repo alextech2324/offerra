@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Offer;
 use App\Models\ProxyServer;
 use App\Support\InfrastructureOptions;
+use App\Support\OriginRebalancePlanner;
 use Illuminate\Support\Facades\Cache;
 use RuntimeException;
 
@@ -233,12 +234,27 @@ class ProxyPool
     }
 
     /**
-     * Live proxy offers that should move to match a fair split.
+     * Peel overflow onto emptier pool boxes. Keeps an offer on its current
+     * proxy unless that box is over the fair target — unlike spread-from-zero,
+     * which would reshuffle almost every domain.
      *
      * @return list<array{offer: Offer, from: int, to: ProxyServer}>
      */
     public function rebalanceMoves(): array
     {
+        $candidates = $this->candidates();
+        if (count($candidates) < 2) {
+            return [];
+        }
+
+        $servers = [];
+        $hosts = [];
+        foreach ($candidates as $row) {
+            $id = (int) $row['server']->id;
+            $servers[$id] = $row['server'];
+            $hosts[] = (string) $id;
+        }
+
         $offers = Offer::query()
             ->whereNotIn('status', ['archived', 'archiving', 'purging', 'teardown_failed'])
             ->where('infra_meta->edge', 'proxy')
@@ -249,20 +265,33 @@ class ProxyPool
             return [];
         }
 
-        $assignment = $this->spread($offers->pluck('id')->all());
-        $moves = [];
-
+        $rows = [];
+        $byOfferId = [];
         foreach ($offers as $offer) {
             $from = (int) ((is_array($offer->infra_meta) ? $offer->infra_meta['edge_proxy_id'] : 0) ?? 0);
-            $toId = (int) ($assignment[$offer->id] ?? 0);
-            if ($toId < 1 || $toId === $from) {
+            if (! isset($servers[$from])) {
                 continue;
             }
-            $to = ProxyServer::query()->find($toId);
-            if (! $to instanceof ProxyServer) {
+            $byOfferId[(int) $offer->id] = $offer;
+            $rows[] = [
+                'id' => (int) $offer->id,
+                'brand' => (string) ($offer->brand ?? ''),
+                'host' => (string) $from,
+            ];
+        }
+
+        $moves = [];
+        foreach (OriginRebalancePlanner::plan($hosts, $rows) as $move) {
+            $offer = $byOfferId[(int) $move['id']] ?? null;
+            $to = $servers[(int) $move['to']] ?? null;
+            if ($offer === null || $to === null) {
                 continue;
             }
-            $moves[] = ['offer' => $offer, 'from' => $from, 'to' => $to];
+            $moves[] = [
+                'offer' => $offer,
+                'from' => (int) $move['from'],
+                'to' => $to,
+            ];
         }
 
         return $moves;
