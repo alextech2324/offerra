@@ -597,12 +597,20 @@ class GoogleSearchConsoleClient
             throw new RuntimeException('Empty domain.');
         }
 
-        $ips = $this->lookupARecords($domain);
-        if ($ips !== []) {
+        $googleIps = $this->publicDns->googleARecords($domain);
+        if ($googleIps !== []) {
             return;
         }
 
+        $ips = $this->lookupARecords($domain);
         $ns = $this->lookupNsRecords($domain);
+        if ($ips !== []) {
+            throw new RuntimeException(
+                "Домен {$domain} уже має A (".implode(', ', array_slice($ips, 0, 2)).
+                '), але Google DNS ще не бачить делегацію. Зачекай DNS і спробуй GSC знову.',
+            );
+        }
+
         if ($ns === []) {
             throw new RuntimeException(
                 "Домен {$domain} не резолвиться в публічному DNS (NXDOMAIN). ".

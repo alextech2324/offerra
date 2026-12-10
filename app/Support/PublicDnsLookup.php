@@ -81,6 +81,30 @@ class PublicDnsLookup
     }
 
     /**
+     * What Google Public DNS sees. Search Console verifies from Google's
+     * resolvers — Cloudflare DoH can already have the grey A while 8.8.8.8
+     * still NXDOMAINs a brand-new zone.
+     *
+     * @return list<string>
+     */
+    public function googleARecords(string $domain): array
+    {
+        $domain = strtolower(rtrim(trim($domain), '.'));
+        if ($domain === '') {
+            return [];
+        }
+
+        $fetch = $this->fetch(self::ENDPOINTS[1], $domain, 'A');
+        if ($fetch === null) {
+            return [];
+        }
+
+        return InfrastructureDnsReadiness::preferCloudflareProxyIps(
+            $this->normalizeA($fetch['records']),
+        );
+    }
+
+    /**
      * @return array{ns: list<string>, a: list<string>, sawPublic: bool}
      */
     private function resolve(string $domain): array

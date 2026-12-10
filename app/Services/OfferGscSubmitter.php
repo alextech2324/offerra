@@ -205,6 +205,9 @@ class OfferGscSubmitter
             || str_contains($message, 'SFTP:')
             || str_contains($message, 'NXDOMAIN')
             || str_contains($message, 'не резолвиться')
+            || str_contains($message, 'A-запис ще не видно')
+            || str_contains($message, 'Google DNS ще не бачить')
+            || str_contains($message, 'Зачекай DNS')
             || str_contains($message, 'Timeout')
             || str_contains($message, 'DNS resolve')
             || (str_contains($message, 'sitemaps.submit failed') && str_contains($message, '403'))
@@ -249,6 +252,14 @@ class OfferGscSubmitter
             || str_contains($m, 'failed to connect')
             || str_contains($m, 'timeout was reached')) {
             return 'Сайт ще не відкривається по HTTPS — GSC подамо, щойно ленд відповість';
+        }
+
+        if (str_contains($message, 'A-запис ще не видно')
+            || str_contains($message, 'Google DNS ще не бачить')
+            || str_contains($message, 'Зачекай DNS')
+            || str_contains($message, 'не резолвиться')
+            || str_contains($message, 'NXDOMAIN')) {
+            return 'Google DNS ще не бачить домен — GSC подамо після propagation';
         }
 
         return 'GSC ще не готовий — повторюємо автоматично';

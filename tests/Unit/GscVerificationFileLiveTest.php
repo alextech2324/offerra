@@ -133,4 +133,35 @@ class GscVerificationFileLiveTest extends TestCase
 
         Http::assertSent(fn ($request) => $request->url() === 'https://lucrianza.live/');
     }
+
+    public function test_gsc_waits_when_google_dns_still_nxdomains_a_new_zone(): void
+    {
+        Http::fake(function ($request) {
+            $url = $request->url();
+            if (str_contains($url, 'dns.google')) {
+                return Http::response(['Status' => 3, 'Answer' => []]);
+            }
+            if (str_contains($url, 'dns-query')) {
+                return Http::response([
+                    'Status' => 0,
+                    'Answer' => [
+                        ['data' => '95.170.13.113'],
+                        ['data' => 'alex.ns.cloudflare.com.'],
+                    ],
+                ]);
+            }
+
+            return Http::response('should-not-fetch', 200);
+        });
+
+        try {
+            app(GoogleSearchConsoleClient::class)
+                ->assertVerificationFileLive('cervorendisco-nl.live', 'googleabc.html');
+            $this->fail('expected RuntimeException');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('Google DNS ще не бачить делегацію', $e->getMessage());
+        }
+
+        Http::assertNotSent(fn ($request) => str_contains($request->url(), 'googleabc.html'));
+    }
 }

@@ -226,4 +226,22 @@ class PublicDnsLookupTest extends TestCase
             (new PublicDnsLookup)->aRecords('grey-cloud.example'),
         );
     }
+
+    public function test_google_a_records_ignore_cloudflare_doh(): void
+    {
+        Http::fake([
+            'https://cloudflare-dns.com/dns-query*' => Http::response([
+                'Status' => 0,
+                'Answer' => [['data' => '95.170.13.113']],
+            ]),
+            'https://dns.google/resolve*' => Http::response([
+                'Status' => 3,
+                'Answer' => [],
+            ]),
+        ]);
+
+        $lookup = new PublicDnsLookup;
+        $this->assertSame(['95.170.13.113'], $lookup->aRecords('cervorendisco-nl.live'));
+        $this->assertSame([], $lookup->googleARecords('cervorendisco-nl.live'));
+    }
 }

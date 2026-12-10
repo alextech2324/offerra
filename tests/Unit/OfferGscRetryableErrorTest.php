@@ -156,6 +156,20 @@ class OfferGscRetryableErrorTest extends TestCase
         $this->assertFalse(GoogleSearchConsoleClient::deadPrimaryBlocksSubmitFallback($primary, $inspect, $primary));
     }
 
+    public function test_google_dns_not_ready_is_retryable(): void
+    {
+        $message = 'Домен cervorendisco-nl.live уже має A (95.170.13.113), але Google DNS ще не бачить делегацію. Зачекай DNS і спробуй GSC знову.';
+
+        $this->assertTrue(OfferGscSubmitter::isRetryableError($message));
+        $this->assertSame(
+            'Google DNS ще не бачить домен — GSC подамо після propagation',
+            OfferGscSubmitter::retryableErrorLabel($message),
+        );
+        $this->assertTrue(OfferGscSubmitter::isRetryableError(
+            'Домен cervorendisco-nl.live має NS (alex.ns.cloudflare.com, nola.ns.cloudflare.com), але A-запис ще не видно публічно. Зачекай DNS і спробуй GSC знову.',
+        ));
+    }
+
     public function test_missing_file_token_is_retryable(): void
     {
         $message = 'Site Verification FILE failed (HTTP 400): The necessary verification token could not be found on your site.';
