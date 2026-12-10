@@ -10,6 +10,8 @@ use App\Models\OriginServer;
 use App\Models\User;
 use App\Models\UserSetting;
 use App\Services\CloudflareClient;
+use App\Services\EdgeProxyService;
+use App\Services\InfrastructureProvisioner;
 use App\Services\OriginHostService;
 use App\Services\OriginPool;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -272,6 +274,40 @@ class OfferMoveServerTest extends TestCase
 
         (new PurgeOfferFromOriginJob($offer->id, $old->host))
             ->handle(app(OriginPool::class), $origin, $cloudflare);
+    }
+
+    public function test_proxy_edge_rebind_updates_upstream_instead_of_orange_a(): void
+    {
+        $user = User::factory()->create();
+        UserSetting::query()->create(['user_id' => $user->id]);
+        $offer = $this->offer($user, 'proxy-move.tech', '10.9.0.1');
+        $offer->forceFill([
+            'infra_meta' => [
+                'deploy_host' => '10.9.0.1',
+                'edge' => 'proxy',
+                'edge_proxy_id' => 3,
+                'edge_ip' => '95.170.13.113',
+            ],
+        ])->save();
+
+        $origin = Mockery::mock(OriginHostService::class);
+        $origin->shouldReceive('hostHasOfferIndex')
+            ->once()
+            ->with('10.9.0.2', 'proxy-move.tech')
+            ->andReturn(true);
+
+        $edge = Mockery::mock(EdgeProxyService::class);
+        $edge->shouldReceive('retargetOrigin')
+            ->once()
+            ->withArgs(function (Offer $moved, string $ip) use ($offer) {
+                return $moved->id === $offer->id && $ip === '10.9.0.2';
+            });
+
+        $provisioner = Mockery::mock(InfrastructureProvisioner::class);
+        $provisioner->shouldNotReceive('rebindARecord');
+
+        (new RebindOfferDnsJob($offer->id, '10.9.0.2'))
+            ->handle($provisioner, $origin, $edge);
     }
 
     public function test_purge_job_gives_up_when_old_host_left_the_pool(): void

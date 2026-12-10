@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Models\Offer;
+use App\Services\EdgeProxyService;
 use App\Services\InfrastructureProvisioner;
 use App\Services\OriginHostService;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
@@ -41,7 +42,7 @@ class RebindOfferDnsJob implements ShouldBeUnique, ShouldQueue
         return [30, 60, 120, 180];
     }
 
-    public function handle(InfrastructureProvisioner $provisioner, OriginHostService $origin): void
+    public function handle(InfrastructureProvisioner $provisioner, OriginHostService $origin, EdgeProxyService $edge): void
     {
         $offer = Offer::query()->with('user.settings')->find($this->offerId);
 
@@ -65,6 +66,13 @@ class RebindOfferDnsJob implements ShouldBeUnique, ShouldQueue
         }
 
         try {
+            $meta = is_array($offer->infra_meta) ? $offer->infra_meta : [];
+            if (($meta['edge'] ?? '') === 'proxy') {
+                $edge->retargetOrigin($offer, $this->ip);
+
+                return;
+            }
+
             $provisioner->rebindARecord($offer, $this->ip);
         } catch (\Throwable $e) {
             $message = $e->getMessage();

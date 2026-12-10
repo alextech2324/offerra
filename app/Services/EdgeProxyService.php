@@ -10,6 +10,7 @@ use App\Support\CloudflareZoneCutover;
 use App\Support\OriginSsh;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 use RuntimeException;
 
 class EdgeProxyService
@@ -205,15 +206,45 @@ class EdgeProxyService
      */
     public function retargetOrigin(Offer $offer, string $originIp): void
     {
+        $offer->loadMissing('user.settings');
         $meta = is_array($offer->infra_meta) ? $offer->infra_meta : [];
         $proxy = $this->proxyFromMeta($meta);
         if ($proxy === null) {
-            return;
+            throw new RuntimeException('Немає проксі, щоб перепривʼязати origin.');
         }
 
-        $this->bindOnProxy($proxy, $this->normalizedDomain($offer), $originIp, null);
+        $originIp = trim($originIp);
+        if (filter_var($originIp, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) === false) {
+            throw new RuntimeException('Невалідний origin IP для проксі.');
+        }
+
+        $domain = $this->normalizedDomain($offer);
+        $this->bindOnProxy($proxy, $domain, $originIp, null);
+
+        $settings = $offer->user?->settings;
+        $zoneId = trim((string) ($meta['cloudflare_zone_id'] ?? ''));
+        if ($settings !== null && $zoneId !== '') {
+            try {
+                $cf = $this->cloudflareSettingsFor($offer, $settings);
+                $this->cloudflare->setRootARecords($cf, $zoneId, $domain, $proxy->host, false);
+                $this->greyProxyOnOtherOwnedZones($offer, $settings, $cf, $zoneId, $domain, $proxy->host);
+            } catch (\Throwable $e) {
+                Log::warning('Proxy origin retarget could not grey Cloudflare A', [
+                    'offer' => $offer->id,
+                    'domain' => $domain,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
+
         $meta['deploy_host'] = $originIp;
-        $offer->update(['infra_meta' => $meta]);
+        $meta['edge'] = 'proxy';
+        $meta['edge_ip'] = $proxy->host;
+        unset($meta['dns_error']);
+        $offer->update([
+            'infra_meta' => $meta,
+            'deploy_panel_name' => $originIp,
+        ]);
     }
 
     /**
