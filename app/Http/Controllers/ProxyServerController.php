@@ -22,6 +22,7 @@ class ProxyServerController extends Controller
 
         return Inertia::render('Panel/ProxyServers/Index', [
             'servers' => $servers,
+            'roles' => ProxyServer::ROLES,
         ]);
     }
 
@@ -37,6 +38,7 @@ class ProxyServerController extends Controller
             'password' => filled($data['password'] ?? null) ? $data['password'] : null,
             'label' => $data['label'] ?? null,
             'is_active' => $request->boolean('is_active', true),
+            'role' => ProxyServer::normalizeRole($data['role'] ?? null),
         ]);
 
         return redirect()
@@ -51,6 +53,7 @@ class ProxyServerController extends Controller
         $proxyServer->port = (int) ($data['port'] ?? 22);
         $proxyServer->username = $data['username'] ?? 'root';
         $proxyServer->label = $data['label'] ?? null;
+        $proxyServer->role = ProxyServer::normalizeRole($data['role'] ?? $proxyServer->role);
         if ($request->has('is_active')) {
             $proxyServer->is_active = $request->boolean('is_active');
         }

@@ -3,6 +3,18 @@ import PanelLayout from '@/Layouts/PanelLayout';
 import { router, useForm, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 
+const ROLE_LABELS = {
+    pool: 'Пул',
+    spare: 'Запасний',
+    drain: 'Звільняється',
+};
+
+const ROLE_COLORS = {
+    pool: '#16a34a',
+    spare: '#2563eb',
+    drain: '#ca8a04',
+};
+
 function emptyCreate() {
     return {
         host: '',
@@ -10,8 +22,22 @@ function emptyCreate() {
         username: 'root',
         password: '',
         label: '',
+        role: 'pool',
         is_active: true,
     };
+}
+
+function roleBadge(role, acceptsNewOffers) {
+    const key = ROLE_LABELS[role] ? role : 'pool';
+
+    return (
+        <>
+            <span style={{ color: ROLE_COLORS[key], fontWeight: 600 }}>{ROLE_LABELS[key]}</span>
+            {key === 'pool' && !acceptsNewOffers && (
+                <div className="field-hint" style={{ color: '#ca8a04' }}>не приймає нові</div>
+            )}
+        </>
+    );
 }
 
 function statusBadge(server) {
@@ -29,7 +55,7 @@ function statusBadge(server) {
     return <span className="badge">ще не перевіряли</span>;
 }
 
-export default function ProxyServersIndex({ servers = [] }) {
+export default function ProxyServersIndex({ servers = [], roles = ['pool', 'spare', 'drain'] }) {
     const { flash, errors = {} } = usePage().props;
     const [editingId, setEditingId] = useState(null);
     const [checkingId, setCheckingId] = useState(null);
@@ -41,11 +67,14 @@ export default function ProxyServersIndex({ servers = [] }) {
         username: 'root',
         password: '',
         label: '',
+        role: 'pool',
         is_active: true,
         has_password: false,
     });
 
     const activeCount = servers.filter((server) => server.is_active).length;
+    const poolCount = servers.filter((server) => (server.role || 'pool') === 'pool' && server.is_active).length;
+    const spareCount = servers.filter((server) => server.role === 'spare' && server.is_active).length;
     const offerSum = servers.reduce((sum, server) => sum + (server.offers_count || 0), 0);
     const editing = servers.find((server) => server.id === editingId) ?? null;
 
@@ -57,6 +86,7 @@ export default function ProxyServersIndex({ servers = [] }) {
             username: server.username || 'root',
             password: '',
             label: server.label ?? '',
+            role: server.role || 'pool',
             is_active: server.is_active !== false,
             has_password: Boolean(server.has_password),
         });
@@ -110,6 +140,7 @@ export default function ProxyServersIndex({ servers = [] }) {
             port: server.port,
             username: server.username,
             label: server.label,
+            role: server.role || 'pool',
             is_active: !server.is_active,
         }, { preserveScroll: true });
     };
@@ -139,9 +170,15 @@ export default function ProxyServersIndex({ servers = [] }) {
                 </div>
                 {servers.length > 0 && (
                     <p className="cf-pool-summary">
-                        <strong>{activeCount}</strong> активних
+                        <strong>{poolCount}</strong> у пулі
+                        {spareCount > 0 && (
+                            <>
+                                <span>·</span>
+                                {spareCount} запасн{spareCount === 1 ? 'ий' : 'их'}
+                            </>
+                        )}
                         <span>·</span>
-                        {servers.length} слотів
+                        {activeCount} активних
                         <span>·</span>
                         {offerSum} оферів
                     </p>
@@ -158,6 +195,8 @@ export default function ProxyServersIndex({ servers = [] }) {
                 <h3>Додати проксі</h3>
                 <p className="card-desc">
                     VPS після bootstrap-edge-proxy.sh. SSH тільки з панелі, не з ноутбука.
+                    Запасний стоїть прогрітий: нові офери на нього не сідають, а якщо робочий впаде —
+                    евакуація переїде сюди відразу. Без запасного — розкидає між робочими як завжди.
                 </p>
                 <form className="cf-pool-form" onSubmit={submitCreate} autoComplete="off">
                     <div className="field">
@@ -212,6 +251,18 @@ export default function ProxyServersIndex({ servers = [] }) {
                             autoComplete="new-password"
                         />
                     </div>
+                    <div className="field">
+                        <label htmlFor="proxy-role">Роль</label>
+                        <select
+                            id="proxy-role"
+                            value={createForm.data.role}
+                            onChange={(e) => createForm.setData('role', e.target.value)}
+                        >
+                            {roles.map((r) => (
+                                <option key={r} value={r}>{ROLE_LABELS[r] || r}</option>
+                            ))}
+                        </select>
+                    </div>
                     <div className="cf-pool-form__actions">
                         {createError && (
                             <p className="field-hint" style={{ color: '#f87171' }}>{createError}</p>
@@ -239,6 +290,7 @@ export default function ProxyServersIndex({ servers = [] }) {
                         <tr>
                             <th>Назва</th>
                             <th>IP</th>
+                            <th>Роль</th>
                             <th>Оферів</th>
                             <th>Статус</th>
                             <th>Перевірка</th>
@@ -248,7 +300,7 @@ export default function ProxyServersIndex({ servers = [] }) {
                     <tbody>
                         {servers.length === 0 ? (
                             <tr>
-                                <td colSpan={6} className="field-hint">Поки порожньо — додай VPS після bootstrap.</td>
+                                <td colSpan={7} className="field-hint">Поки порожньо — додай VPS після bootstrap.</td>
                             </tr>
                         ) : servers.map((server) => (
                             <tr
@@ -265,6 +317,7 @@ export default function ProxyServersIndex({ servers = [] }) {
                                     )}
                                 </td>
                                 <td><code>{server.host}:{server.port || 22}</code></td>
+                                <td>{roleBadge(server.role, server.accepts_new_offers)}</td>
                                 <td className="col-num">{server.offers_count}</td>
                                 <td>{statusBadge(server)}</td>
                                 <td>
@@ -367,6 +420,18 @@ export default function ProxyServersIndex({ servers = [] }) {
                                     placeholder={editForm.data.has_password ? 'залишити поточний' : 'пароль'}
                                     autoComplete="new-password"
                                 />
+                            </div>
+                            <div className="field">
+                                <label htmlFor="proxy-edit-role">Роль</label>
+                                <select
+                                    id="proxy-edit-role"
+                                    value={editForm.data.role}
+                                    onChange={(e) => editForm.setData('role', e.target.value)}
+                                >
+                                    {roles.map((r) => (
+                                        <option key={r} value={r}>{ROLE_LABELS[r] || r}</option>
+                                    ))}
+                                </select>
                             </div>
                         </div>
                         {editError && (

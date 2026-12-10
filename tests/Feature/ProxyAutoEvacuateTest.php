@@ -109,6 +109,55 @@ class ProxyAutoEvacuateTest extends TestCase
         $this->assertSame(0, $stats['confirming']);
     }
 
+    public function test_evacuates_onto_spare_instead_of_spreading(): void
+    {
+        Queue::fake();
+        $this->mockProbe(false);
+        $live = $this->liveProxy();
+        $spare = $this->liveProxy('10.9.0.3');
+        $spare->forceFill([
+            'label' => 'Edge spare',
+            'role' => ProxyServer::ROLE_SPARE,
+        ])->save();
+        $dead = $this->deadProxy(minutesDown: 11);
+        $offer = $this->offerOn($dead);
+
+        $service = app(ProxyAutoEvacuateService::class);
+        $service->tick();
+        Carbon::setTestNow(now()->addMinute());
+        $service->tick();
+        Carbon::setTestNow(now()->addMinute());
+
+        $this->assertSame(1, $service->tick()['evacuated']);
+        $this->assertSame(ProxyServer::ROLE_POOL, $spare->fresh()->role());
+        Queue::assertPushed(SwitchOfferEdgeJob::class, function (SwitchOfferEdgeJob $job) use ($offer, $spare, $live) {
+            return $job->offerId === $offer->id
+                && $job->target === 'proxy:'.$spare->id
+                && $job->target !== 'proxy:'.$live->id;
+        });
+    }
+
+    public function test_evacuates_onto_spare_when_no_other_pool(): void
+    {
+        Queue::fake();
+        $this->mockProbe(false);
+        $spare = $this->liveProxy('10.9.0.3');
+        $spare->forceFill(['role' => ProxyServer::ROLE_SPARE])->save();
+        $dead = $this->deadProxy(minutesDown: 11);
+        $offer = $this->offerOn($dead);
+
+        $service = app(ProxyAutoEvacuateService::class);
+        $service->tick();
+        Carbon::setTestNow(now()->addMinute());
+        $service->tick();
+        Carbon::setTestNow(now()->addMinute());
+
+        $this->assertSame(1, $service->tick()['evacuated']);
+        Queue::assertPushed(SwitchOfferEdgeJob::class, function (SwitchOfferEdgeJob $job) use ($offer, $spare) {
+            return $job->offerId === $offer->id && $job->target === 'proxy:'.$spare->id;
+        });
+    }
+
     public function test_blocked_when_no_other_live_proxy(): void
     {
         $this->mockProbe(false);

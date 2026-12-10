@@ -7,6 +7,17 @@ use Illuminate\Database\Eloquent\Model;
 
 class ProxyServer extends Model
 {
+    /** Takes new offers from the allocator. */
+    public const ROLE_POOL = 'pool';
+
+    /** Kept warm and monitored, but never receives new offers. */
+    public const ROLE_SPARE = 'spare';
+
+    /** Being emptied: no new offers. */
+    public const ROLE_DRAIN = 'drain';
+
+    public const ROLES = [self::ROLE_POOL, self::ROLE_SPARE, self::ROLE_DRAIN];
+
     protected $fillable = [
         'host',
         'port',
@@ -14,6 +25,7 @@ class ProxyServer extends Model
         'password',
         'label',
         'is_active',
+        'role',
         'health',
     ];
 
@@ -45,11 +57,34 @@ class ProxyServer extends Model
         });
     }
 
+    public static function normalizeRole(?string $role): string
+    {
+        $role = strtolower(trim((string) $role));
+
+        return in_array($role, self::ROLES, true) ? $role : self::ROLE_POOL;
+    }
+
+    public function role(): string
+    {
+        return self::normalizeRole($this->role ?? null);
+    }
+
     public function displayLabel(): string
     {
         $label = trim((string) ($this->label ?? ''));
 
         return $label !== '' ? $label : (string) $this->host;
+    }
+
+    /**
+     * Eligible to receive a brand-new offer from the allocator.
+     */
+    public function acceptsNewOffers(): bool
+    {
+        return $this->is_active
+            && $this->role() === self::ROLE_POOL
+            && $this->hasSshCredentials()
+            && $this->healthStatus() !== 'down';
     }
 
     public function hasSshCredentials(): bool
@@ -140,6 +175,8 @@ class ProxyServer extends Model
             'label' => $this->label ?? '',
             'display_label' => $this->displayLabel(),
             'is_active' => (bool) $this->is_active,
+            'role' => $this->role(),
+            'accepts_new_offers' => $this->acceptsNewOffers(),
             'has_password' => filled($this->password),
             'has_ssh' => $this->hasSshCredentials(),
             'offers_count' => $this->offerCount(),

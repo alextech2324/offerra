@@ -2,11 +2,14 @@
 
 namespace Tests\Feature;
 
+use App\Jobs\SwitchOfferEdgeJob;
 use App\Models\Offer;
 use App\Models\ProxyServer;
 use App\Models\User;
+use App\Services\ProxyEvacuationService;
 use App\Services\ProxyPool;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Queue;
 use Tests\TestCase;
 
 class ProxyPoolTest extends TestCase
@@ -101,6 +104,75 @@ class ProxyPoolTest extends TestCase
         }
     }
 
+    public function test_allocate_skips_spare(): void
+    {
+        $spare = $this->proxy('10.1.0.1', 'Spare', 'ok', ProxyServer::ROLE_SPARE);
+        $pool = $this->proxy('10.1.0.2', 'Pool');
+
+        $picked = app(ProxyPool::class)->allocate($this->plainOffer('two.live', 'Acme'));
+
+        $this->assertSame($pool->id, $picked->id);
+        $this->assertNotSame($spare->id, $picked->id);
+    }
+
+    public function test_spread_skips_spare(): void
+    {
+        $a = $this->proxy('10.1.0.1', 'Edge 1');
+        $spare = $this->proxy('10.1.0.2', 'Spare', 'ok', ProxyServer::ROLE_SPARE);
+        $offers = [
+            $this->proxyOffer('a.live', 'Acme', $a),
+            $this->proxyOffer('b.live', 'Acme', $a),
+        ];
+
+        $assignment = app(ProxyPool::class)->spread(array_map(fn (Offer $o) => $o->id, $offers));
+
+        foreach ($assignment as $proxyId) {
+            $this->assertSame($a->id, $proxyId);
+            $this->assertNotSame($spare->id, $proxyId);
+        }
+    }
+
+    public function test_evacuate_dumps_all_onto_spare_and_promotes(): void
+    {
+        Queue::fake();
+        $dead = $this->proxy('10.1.0.1', 'Dead');
+        $live = $this->proxy('10.1.0.2', 'Live');
+        $spare = $this->proxy('10.1.0.3', 'Spare', 'ok', ProxyServer::ROLE_SPARE);
+        $this->proxyOffer('a.live', 'Acme', $dead);
+        $this->proxyOffer('b.live', 'Acme', $dead);
+        $this->proxyOffer('c.live', 'Other', $live);
+
+        $result = app(ProxyEvacuationService::class)->evacuate($dead);
+
+        $this->assertTrue($result['via_spare']);
+        $this->assertSame(2, $result['offers']);
+        $this->assertSame([$spare->host => 2], $result['targets']);
+        $this->assertSame(ProxyServer::ROLE_POOL, $spare->fresh()->role());
+        $this->assertFalse($dead->fresh()->is_active);
+        Queue::assertPushed(SwitchOfferEdgeJob::class, 2);
+        Queue::assertPushed(SwitchOfferEdgeJob::class, fn (SwitchOfferEdgeJob $job) => $job->target === 'proxy:'.$spare->id);
+        Queue::assertNotPushed(SwitchOfferEdgeJob::class, fn (SwitchOfferEdgeJob $job) => $job->target === 'proxy:'.$live->id);
+    }
+
+    public function test_evacuate_spreads_when_no_spare(): void
+    {
+        Queue::fake();
+        $dead = $this->proxy('10.1.0.1', 'Dead');
+        $a = $this->proxy('10.1.0.2', 'A');
+        $b = $this->proxy('10.1.0.3', 'B');
+        $this->proxyOffer('a.live', 'Acme', $dead);
+        $this->proxyOffer('b.live', 'Acme', $dead);
+        $this->proxyOffer('c.live', 'Acme', $dead);
+        $this->proxyOffer('d.live', 'Acme', $dead);
+
+        $result = app(ProxyEvacuationService::class)->evacuate($dead);
+
+        $this->assertFalse($result['via_spare']);
+        $this->assertSame(4, $result['offers']);
+        $this->assertSame(2, $result['targets'][$a->host] ?? 0);
+        $this->assertSame(2, $result['targets'][$b->host] ?? 0);
+    }
+
     public function test_rebalance_moves_only_offers_that_change_proxy(): void
     {
         $a = $this->proxy('10.1.0.1', 'Edge 1');
@@ -118,8 +190,12 @@ class ProxyPoolTest extends TestCase
         }
     }
 
-    private function proxy(string $host, string $label, string $health = 'ok'): ProxyServer
-    {
+    private function proxy(
+        string $host,
+        string $label,
+        string $health = 'ok',
+        string $role = ProxyServer::ROLE_POOL,
+    ): ProxyServer {
         return ProxyServer::query()->create([
             'host' => $host,
             'port' => 22,
@@ -127,6 +203,7 @@ class ProxyPoolTest extends TestCase
             'password' => 'secret',
             'label' => $label,
             'is_active' => true,
+            'role' => $role,
             'health' => ['status' => $health],
         ]);
     }

@@ -8,7 +8,9 @@ use App\Models\ProxyServer;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Move every live proxy offer off one edge box and spread it across the pool.
+ * Move every live proxy offer off one edge box.
+ * A healthy spare takes the whole load (and is promoted into the pool).
+ * With no spare, spread across the remaining working boxes as usual.
  */
 class ProxyEvacuationService
 {
@@ -41,7 +43,7 @@ class ProxyEvacuationService
     }
 
     /**
-     * @return array{offers: int, targets: array<string, int>, queued: int}
+     * @return array{offers: int, targets: array<string, int>, queued: int, via_spare: bool}
      */
     public function evacuate(ProxyServer $server, bool $deactivate = true): array
     {
@@ -52,10 +54,21 @@ class ProxyEvacuationService
         }
 
         if ($offerIds === []) {
-            return ['offers' => 0, 'targets' => [], 'queued' => 0];
+            return ['offers' => 0, 'targets' => [], 'queued' => 0, 'via_spare' => false];
         }
 
-        $assignment = $this->pool->spread($offerIds, (int) $server->id);
+        $spare = $this->pool->pickSpare((int) $server->id);
+        $viaSpare = $spare !== null;
+        if ($viaSpare) {
+            $this->pool->promoteToPool($spare);
+            $assignment = [];
+            foreach ($offerIds as $offerId) {
+                $assignment[(int) $offerId] = (int) $spare->id;
+            }
+        } else {
+            $assignment = $this->pool->spread($offerIds, (int) $server->id);
+        }
+
         $targets = [];
         $queued = 0;
 
@@ -75,12 +88,14 @@ class ProxyEvacuationService
             'from' => $server->host,
             'offers' => count($offerIds),
             'targets' => $targets,
+            'via_spare' => $viaSpare,
         ]);
 
         return [
             'offers' => count($offerIds),
             'targets' => $targets,
             'queued' => $queued,
+            'via_spare' => $viaSpare,
         ];
     }
 

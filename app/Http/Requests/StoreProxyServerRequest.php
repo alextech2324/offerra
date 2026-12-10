@@ -2,7 +2,9 @@
 
 namespace App\Http\Requests;
 
+use App\Models\ProxyServer;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class StoreProxyServerRequest extends FormRequest
 {
@@ -22,6 +24,7 @@ class StoreProxyServerRequest extends FormRequest
             'username' => ['nullable', 'string', 'max:255'],
             'password' => ['nullable', 'string', 'max:500'],
             'label' => ['nullable', 'string', 'max:255'],
+            'role' => ['nullable', 'string', Rule::in(ProxyServer::ROLES)],
             'is_active' => ['sometimes', 'boolean'],
         ];
     }

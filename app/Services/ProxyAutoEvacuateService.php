@@ -11,7 +11,8 @@ use Throwable;
 
 /**
  * After a proxy has been down for 10 minutes, probe SSH three more times
- * (one minute apart). If all three fail, evacuate onto the rest of the pool.
+ * (one minute apart). If all three fail, hop onto a spare if one is warm,
+ * otherwise spread across the rest of the pool.
  */
 class ProxyAutoEvacuateService
 {
@@ -116,7 +117,7 @@ class ProxyAutoEvacuateService
             }
         }
 
-        if (! $this->hasMoveTargets($server)) {
+        if (! $this->pool->hasEvacTarget((int) $server->id)) {
             $alreadyBlocked = ($health['auto_evac_error'] ?? '') === 'no_targets';
             $this->patchHealth($server, [
                 'auto_evac_error' => 'no_targets',
@@ -171,11 +172,6 @@ class ProxyAutoEvacuateService
         $server->save();
     }
 
-    private function hasMoveTargets(ProxyServer $from): bool
-    {
-        return $this->pool->candidates((int) $from->id) !== [];
-    }
-
     private function parseTime(mixed $value): ?Carbon
     {
         $raw = trim((string) $value);
@@ -208,6 +204,9 @@ class ProxyAutoEvacuateService
             $detail,
             'SSH мертвий 10+ хв, 3 додаткові спроби не пройшли.',
             "Оферів у черзі: {$offers}".($spread !== '' ? " → {$spread}" : ''),
+            ! empty($moved['via_spare'])
+                ? 'Весь трафік на запасний (тепер у пулі).'
+                : 'Запасного не було — розкидано між робочими.',
             'Проксі вимкнено в пулі (is_active=false).',
         ]));
     }
@@ -222,7 +221,7 @@ class ProxyAutoEvacuateService
             "Сервер: {$server->host}",
             $this->probeDetail($probe),
             "Оферів на хості: {$offers}",
-            'Немає інших живих проксі в пулі, куди перенести офери.',
+            'Немає запасного і немає інших живих проксі, куди перенести офери.',
         ]));
     }
 

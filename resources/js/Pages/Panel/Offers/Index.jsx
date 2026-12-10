@@ -2034,7 +2034,7 @@ export default function OffersIndex({
                     <option value="cloudflare">Cloudflare</option>
                     {proxyOptions.map((proxy) => (
                         <option key={proxy.id} value={`proxy:${proxy.id}`}>
-                            {proxy.label || proxy.host}
+                            {proxy.label || proxy.host}{proxy.role === 'spare' ? ' (запасний)' : ''}
                         </option>
                     ))}
                 </select>
@@ -2340,11 +2340,11 @@ export default function OffersIndex({
                                                 title={
                                                     already
                                                         ? `Вже на ${proxy.display_label || proxy.host}`
-                                                        : `${proxy.host} · ${proxy.offers_count} оферів`
+                                                        : `${proxy.host} · ${proxy.offers_count} оферів${proxy.role === 'spare' ? ' · запасний' : ''}`
                                                 }
                                                 onClick={() => runBulkAction('switch_edge', { edge_target: `proxy:${proxy.id}` })}
                                             >
-                                                → {proxy.display_label || proxy.host}{already ? ' · зараз' : ''}
+                                                → {proxy.display_label || proxy.host}{proxy.role === 'spare' ? ' · запасний' : ''}{already ? ' · зараз' : ''}
                                             </button>
                                         );
                                     })}

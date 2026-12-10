@@ -435,7 +435,7 @@ export default function Archive({
                         <option value="cloudflare">Cloudflare</option>
                         {proxyOptions.map((proxy) => (
                             <option key={proxy.id} value={`proxy:${proxy.id}`}>
-                                {proxy.label || proxy.host}
+                                {proxy.label || proxy.host}{proxy.role === 'spare' ? ' (запасний)' : ''}
                             </option>
                         ))}
                     </select>

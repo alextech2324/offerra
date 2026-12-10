@@ -11,6 +11,8 @@ use RuntimeException;
 /**
  * Edge-proxy pool. New proxy attachments pick the box with the fewest offers
  * of the same brand, then the least total load — same idea as OriginPool.
+ * Spares stay warm and idle until a box dies — then evacuation dumps onto the spare
+ * and promotes it into the pool. No spare: spread across remaining pool boxes.
  * An offer stays on its edge_proxy_id until an admin, rebalance, or auto-evac moves it.
  */
 class ProxyPool
@@ -26,7 +28,7 @@ class ProxyPool
             if ($excludeId !== null && (int) $server->id === $excludeId) {
                 continue;
             }
-            if ($server->healthStatus() === 'down') {
+            if (! $server->acceptsNewOffers()) {
                 continue;
             }
             $rows[] = ['server' => $server, 'offers' => $server->offerCount()];
@@ -53,6 +55,57 @@ class ProxyPool
     public function hasCapacity(): bool
     {
         return $this->candidates() !== [];
+    }
+
+    /**
+     * Warm spare that can absorb a dead pool box. Least loaded, then lowest id.
+     */
+    public function pickSpare(?int $excludeId = null): ?ProxyServer
+    {
+        $best = null;
+        $bestLoad = null;
+
+        foreach (ProxyServer::activeForSwitch() as $server) {
+            if ($excludeId !== null && (int) $server->id === $excludeId) {
+                continue;
+            }
+            if ($server->role() !== ProxyServer::ROLE_SPARE) {
+                continue;
+            }
+            if ($server->healthStatus() === 'down') {
+                continue;
+            }
+
+            $load = $server->offerCount();
+            if (
+                $best === null
+                || $load < $bestLoad
+                || ($load === $bestLoad && (int) $server->id < (int) $best->id)
+            ) {
+                $best = $server;
+                $bestLoad = $load;
+            }
+        }
+
+        return $best;
+    }
+
+    public function promoteToPool(ProxyServer $server): void
+    {
+        if ($server->role() === ProxyServer::ROLE_POOL) {
+            return;
+        }
+
+        $server->forceFill(['role' => ProxyServer::ROLE_POOL])->save();
+    }
+
+    /**
+     * Live pool or a healthy spare — enough to evacuate off $excludeId.
+     */
+    public function hasEvacTarget(?int $excludeId = null): bool
+    {
+        return $this->pickSpare($excludeId) !== null
+            || $this->candidates($excludeId) !== [];
     }
 
     public function boundProxyId(Offer $offer): int
