@@ -459,6 +459,7 @@ class OfferController extends Controller
             'initialLang' => request()->string('lang')->toString() ?: null,
             'initialFromSearch' => request()->boolean('from_search'),
             'canProvisionInfrastructure' => InfrastructureProvisioner::settingsReady($settings),
+            'preferredEdge' => $settings?->preferredEdge() ?? 'proxy',
         ]);
     }
 

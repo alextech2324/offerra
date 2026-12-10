@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Jobs\ProvisionInfrastructureJob;
+use App\Jobs\SwitchOfferEdgeJob;
 use App\Models\CloudflareAccount;
 use App\Models\Offer;
 use App\Models\ProxyServer;
@@ -65,8 +66,46 @@ class InfrastructureProvisioner
      * @param  array<string, mixed>  $options
      * @param  array<string, mixed>  $meta
      */
+    /**
+     * After files land, put grey A on the proxy so the origin IP never appears
+     * in public DNS. Unique job — safe to dispatch more than once.
+     */
+    public function enqueueProxyEdgeIfRequested(Offer $offer): void
+    {
+        $options = InfrastructureOptions::forOffer($offer);
+        if (! InfrastructureOptions::wantsProxy($options)) {
+            return;
+        }
+
+        $meta = is_array($offer->infra_meta) ? $offer->infra_meta : [];
+        if (($meta['edge'] ?? '') === 'proxy') {
+            return;
+        }
+
+        try {
+            $proxy = app(ProxyPool::class)->assign($offer);
+        } catch (\Throwable) {
+            return;
+        }
+
+        SwitchOfferEdgeJob::dispatch($offer->id, 'proxy:'.$proxy->id);
+    }
+
     private function expectedPublicARecord(Offer $offer, UserSetting $settings, array $options, array $meta): string
     {
+        if (InfrastructureOptions::wantsProxy($options)) {
+            $edgeIp = trim((string) ($meta['edge_ip'] ?? ''));
+            if (filter_var($edgeIp, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+                return $edgeIp;
+            }
+
+            $proxy = ProxyServer::query()->find((int) ($options['edge_proxy_id'] ?? 0));
+            $host = trim((string) ($proxy?->host ?? ''));
+            if (filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+                return $host;
+            }
+        }
+
         return $this->origin->originIpForOffer($offer, $settings);
     }
 
@@ -105,6 +144,21 @@ class InfrastructureProvisioner
             ]);
 
             return;
+        }
+
+        if (InfrastructureOptions::wantsProxy($options)) {
+            try {
+                app(ProxyPool::class)->assign($offer);
+                $offer->refresh();
+                $options = InfrastructureOptions::forOffer($offer);
+            } catch (\Throwable $e) {
+                $offer->update([
+                    'infra_status' => 'failed',
+                    'infra_error' => DynadotClient::redactSecrets($e->getMessage()),
+                ]);
+
+                return;
+            }
         }
 
         $domain = strtolower(trim($offer->domain));
@@ -435,7 +489,8 @@ class InfrastructureProvisioner
         }
 
         if (InfrastructureOptions::needsCloudflareEdge($options) && $zoneId !== '' && ! $edgeAlready
-            && ($meta['edge'] ?? '') !== 'proxy') {
+            && ($meta['edge'] ?? '') !== 'proxy'
+            && ! InfrastructureOptions::wantsProxy($options)) {
             $this->applyCloudflareEdge($settings, $domain, $zoneId, $options, $meta);
         }
 

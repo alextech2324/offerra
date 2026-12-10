@@ -27,7 +27,7 @@ class InfrastructureOptionsTest extends TestCase
         $this->assertSame('cloudflare', $options['edge']);
     }
 
-    public function test_from_input_ignores_legacy_proxy_edge(): void
+    public function test_from_input_applies_proxy_edge(): void
     {
         $options = InfrastructureOptions::fromInput([
             'infra_edge' => 'proxy:4',
@@ -39,14 +39,16 @@ class InfrastructureOptionsTest extends TestCase
             'infra_cloudflare_www_redirect' => true,
         ]);
 
-        $this->assertSame('cloudflare', $options['edge']);
-        $this->assertTrue($options['cloudflare_dns']);
-        $this->assertTrue($options['cloudflare_ssl']);
+        $this->assertSame('proxy', $options['edge']);
+        $this->assertSame(4, $options['edge_proxy_id']);
+        $this->assertFalse($options['cloudflare_dns']);
+        $this->assertFalse($options['cloudflare_ssl']);
+        $this->assertTrue(InfrastructureOptions::wantsProxy($options));
         $this->assertTrue(InfrastructureOptions::anyEnabled($options));
         $this->assertTrue(InfrastructureOptions::needsDnsWait($options));
     }
 
-    public function test_from_meta_normalizes_legacy_proxy_to_cloudflare(): void
+    public function test_from_meta_keeps_proxy_edge(): void
     {
         $options = InfrastructureOptions::fromMeta([
             'options' => [
@@ -61,20 +63,22 @@ class InfrastructureOptionsTest extends TestCase
             ],
         ]);
 
-        $this->assertSame('cloudflare', $options['edge']);
+        $this->assertSame('proxy', $options['edge']);
         $this->assertTrue($options['cloudflare_zone']);
         $this->assertFalse($options['cloudflare_dns']);
-        $this->assertArrayNotHasKey('edge_proxy_id', $options);
+        $this->assertSame(9, $options['edge_proxy_id']);
     }
 
-    public function test_from_preferred_edge_is_always_cloudflare(): void
+    public function test_preferred_edge_defaults(): void
     {
-        $options = InfrastructureOptions::fromPreferredEdge('proxy');
+        $proxy = InfrastructureOptions::fromPreferredEdge('proxy');
+        $this->assertTrue(InfrastructureOptions::wantsProxy($proxy));
+        $this->assertFalse($proxy['cloudflare_ssl']);
 
-        $this->assertSame('cloudflare', $options['edge']);
-        $this->assertTrue($options['cloudflare_dns']);
-        $this->assertTrue($options['cloudflare_ssl']);
-        $this->assertFalse($options['cloudflare_challenge']);
+        $cf = InfrastructureOptions::fromPreferredEdge('cloudflare');
+        $this->assertFalse(InfrastructureOptions::wantsProxy($cf));
+        $this->assertTrue($cf['cloudflare_ssl']);
+        $this->assertFalse($cf['cloudflare_challenge']);
     }
 
     public function test_from_input_maps_challenge_checkbox(): void

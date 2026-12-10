@@ -147,6 +147,19 @@ class OfferGenerator
                 ...$providerSnapshot,
             ]);
 
+            if ($provisionInfrastructure && InfrastructureOptions::wantsProxy($infraOptions)) {
+                try {
+                    app(ProxyPool::class)->assign($offer);
+                    $offer->refresh();
+                } catch (\Throwable $e) {
+                    Log::warning('Proxy assign on create failed', [
+                        'offer' => $offer->id,
+                        'domain' => $offer->domain,
+                        'error' => $e->getMessage(),
+                    ]);
+                }
+            }
+
             $this->prepareVerificationCopy($offer, $targetPath);
             $this->verificationFiles->syncToOfferFolder($offer);
             $this->ensureVerificationDirWritable($offer);

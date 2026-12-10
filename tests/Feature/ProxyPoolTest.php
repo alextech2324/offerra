@@ -38,6 +38,21 @@ class ProxyPoolTest extends TestCase
         $this->assertNotSame($down->id, $picked->id);
     }
 
+    public function test_assign_pins_proxy_id_and_spreads_brand(): void
+    {
+        $a = $this->proxy('10.1.0.1', 'Edge 1');
+        $b = $this->proxy('10.1.0.2', 'Edge 2');
+        $this->proxyOffer('one.live', 'Acme', $a);
+
+        $fresh = $this->plainOffer('two.live', 'Acme');
+        $picked = app(ProxyPool::class)->assign($fresh);
+        $fresh->refresh();
+
+        $this->assertSame($b->id, $picked->id);
+        $this->assertSame('proxy', $fresh->infra_meta['options']['edge'] ?? null);
+        $this->assertSame($b->id, $fresh->infra_meta['options']['edge_proxy_id'] ?? null);
+    }
+
     public function test_spread_splits_same_brand_across_proxies(): void
     {
         $a = $this->proxy('10.1.0.1', 'Edge 1');

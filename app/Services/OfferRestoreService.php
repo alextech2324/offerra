@@ -70,7 +70,12 @@ class OfferRestoreService
         // Rebuild while still archived so a failure keeps the offer in the archive list.
         $this->generator->rebuildLocalFolder($offer->fresh());
 
-        $options = InfrastructureOptions::fromPreferredEdge();
+        $preferred = $offer->user?->settings?->preferredEdge()
+            ?? InfrastructureOptions::EDGE_PROXY;
+        if ($preferred === InfrastructureOptions::EDGE_PROXY && ! app(ProxyPool::class)->hasCapacity()) {
+            $preferred = InfrastructureOptions::EDGE_CLOUDFLARE;
+        }
+        $options = InfrastructureOptions::fromPreferredEdge($preferred);
 
         // Fresh infra progress — archive deleted origin/CF zone; do not trust old "done" flags.
         $meta = ['options' => $options];

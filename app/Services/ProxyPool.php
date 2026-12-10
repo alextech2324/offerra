@@ -4,6 +4,8 @@ namespace App\Services;
 
 use App\Models\Offer;
 use App\Models\ProxyServer;
+use App\Support\InfrastructureOptions;
+use Illuminate\Support\Facades\Cache;
 use RuntimeException;
 
 /**
@@ -46,6 +48,74 @@ class ProxyPool
         }
 
         return $this->pickCandidate($candidates, $brandOnProxy);
+    }
+
+    public function hasCapacity(): bool
+    {
+        return $this->candidates() !== [];
+    }
+
+    public function boundProxyId(Offer $offer): int
+    {
+        $meta = is_array($offer->infra_meta) ? $offer->infra_meta : [];
+        $fromMeta = (int) ($meta['edge_proxy_id'] ?? 0);
+        if ($fromMeta > 0) {
+            return $fromMeta;
+        }
+
+        $options = is_array($meta['options'] ?? null) ? $meta['options'] : [];
+
+        return (int) ($options['edge_proxy_id'] ?? 0);
+    }
+
+    public function assign(Offer $offer): ProxyServer
+    {
+        return Cache::lock('proxy-pool-allocate', 20)->block(25, function () use ($offer) {
+            $offer->refresh();
+
+            $bound = $this->usableBound($offer);
+            if ($bound !== null) {
+                return $bound;
+            }
+
+            $server = $this->allocate($offer);
+            $this->bind($offer, $server);
+
+            return $server;
+        });
+    }
+
+    public function bind(Offer $offer, ProxyServer $server): void
+    {
+        $meta = is_array($offer->infra_meta) ? $offer->infra_meta : [];
+        $options = is_array($meta['options'] ?? null) ? $meta['options'] : [];
+        $options['edge'] = InfrastructureOptions::EDGE_PROXY;
+        $options['edge_proxy_id'] = (int) $server->id;
+        $options['cloudflare_zone'] = true;
+        $options['cloudflare_dns'] = false;
+        $options['dynadot_ns'] = true;
+        $options['cloudflare_ssl'] = false;
+        $options['cloudflare_https'] = false;
+        $options['cloudflare_www_redirect'] = false;
+        $options['cloudflare_challenge'] = false;
+        $meta['options'] = $options;
+
+        $offer->forceFill(['infra_meta' => $meta])->save();
+    }
+
+    private function usableBound(Offer $offer): ?ProxyServer
+    {
+        $id = $this->boundProxyId($offer);
+        if ($id < 1) {
+            return null;
+        }
+
+        $server = ProxyServer::query()->find($id);
+        if ($server && $server->is_active && $server->hasSshCredentials() && $server->healthStatus() !== 'down') {
+            return $server;
+        }
+
+        return null;
     }
 
     /**

@@ -19,6 +19,7 @@ function formFromSettings(settings, userId = null) {
         cloudflare_api_token: '',
         cloudflare_account_id: settings.cloudflare_account_id ?? '',
         cloudflare_default_proxied: settings.cloudflare_default_proxied ?? true,
+        preferred_edge: settings.preferred_edge === 'cloudflare' ? 'cloudflare' : 'proxy',
         cloudflare_account_name: settings.cloudflare_account_name ?? '',
         test_domain: 'reserve-safegrove-ie.com',
     };
@@ -342,6 +343,48 @@ export default function SettingsIndex({ settings, settingsUser, users = [] }) {
                     {dynadotBalanceError && (
                         <p className="field-hint" style={{ color: '#f87171' }}>{dynadotBalanceError}</p>
                     )}
+                </section>
+
+                <section className="card">
+                    <h3>Публічний край</h3>
+                    <p className="card-desc">
+                        Як виходять нові офери і рестор з архіву. Конкретне проксі пул обере сам
+                        (різні домени одного бренда — на різні бокси, потім хто вільніший).
+                    </p>
+                    <div className="infra-edge">
+                        <div className="infra-edge__choices">
+                            <label
+                                className={`infra-edge__card${data.preferred_edge === 'proxy' ? ' is-on' : ''}`}
+                                htmlFor="preferred-edge-proxy"
+                            >
+                                <input
+                                    id="preferred-edge-proxy"
+                                    type="radio"
+                                    name="preferred_edge"
+                                    checked={data.preferred_edge === 'proxy'}
+                                    onChange={() => setData('preferred_edge', 'proxy')}
+                                />
+                                <span className="infra-edge__kicker">Проксі</span>
+                                <strong>Сірий A, origin сховано</strong>
+                                <span className="infra-edge__meta">Let’s Encrypt на проксі · Cloudflare лише для зони і NS</span>
+                            </label>
+                            <label
+                                className={`infra-edge__card${data.preferred_edge === 'cloudflare' ? ' is-on' : ''}`}
+                                htmlFor="preferred-edge-cf"
+                            >
+                                <input
+                                    id="preferred-edge-cf"
+                                    type="radio"
+                                    name="preferred_edge"
+                                    checked={data.preferred_edge === 'cloudflare'}
+                                    onChange={() => setData('preferred_edge', 'cloudflare')}
+                                />
+                                <span className="infra-edge__kicker">Cloudflare</span>
+                                <strong>Помаранчева хмара</strong>
+                                <span className="infra-edge__meta">A на origin · SSL Flexible</span>
+                            </label>
+                        </div>
+                    </div>
                 </section>
 
                 <section className="card">

@@ -71,6 +71,11 @@ class SettingsController extends Controller
             'cloudflare_default_proxied' => $request->boolean('cloudflare_default_proxied'),
             'cloudflare_account_name' => trim((string) ($data['cloudflare_account_name'] ?? '')) ?: null,
         ]);
+        if (array_key_exists('preferred_edge', $data)) {
+            $settings->preferred_edge = ($data['preferred_edge'] ?? '') === 'cloudflare'
+                ? 'cloudflare'
+                : 'proxy';
+        }
 
         $this->assignSecret($settings, 'crm_api_key', $data['crm_api_key'] ?? null);
         $this->assignSecret($settings, 'tg_bot_token', $data['tg_bot_token'] ?? null);
