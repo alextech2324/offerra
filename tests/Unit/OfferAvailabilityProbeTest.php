@@ -124,7 +124,7 @@ class OfferAvailabilityProbeTest extends TestCase
         $this->assertNull($result['error']);
     }
 
-    public function test_bound_edge_ip_is_used_when_public_a_is_missing(): void
+    public function test_bound_edge_ip_does_not_hide_missing_public_a(): void
     {
         Http::fake(function ($request) {
             $url = $request->url();
@@ -146,9 +146,39 @@ class OfferAvailabilityProbeTest extends TestCase
         $result = app(OfferAvailabilityProbe::class)
             ->probeDomain('moved-from-dead-proxy.pro', ['172.86.71.141']);
 
-        $this->assertTrue($result['ok']);
-        $this->assertNull($result['error']);
-        Http::assertSent(fn ($request) => str_starts_with($request->url(), 'https://moved-from-dead-proxy.pro'));
+        $this->assertFalse($result['ok']);
+        $this->assertSame('No A record (NS: gordon.ns.cloudflare.com)', $result['error']);
+        Http::assertNotSent(fn ($request) => str_starts_with($request->url(), 'https://moved-from-dead-proxy.pro'));
+    }
+
+    public function test_known_proxy_edge_does_not_hide_nxdomain(): void
+    {
+        ProxyServer::query()->create([
+            'host' => '194.187.165.50',
+            'port' => 22,
+            'username' => 'root',
+            'password' => 'secret',
+            'is_active' => true,
+        ]);
+
+        Http::fake([
+            'https://cloudflare-dns.com/dns-query*' => Http::response([
+                'Status' => 3,
+                'Answer' => [],
+            ]),
+            'https://dns.google/resolve*' => Http::response([
+                'Status' => 3,
+                'Answer' => [],
+            ]),
+            '*' => Http::response('should-not-hit', 200),
+        ]);
+
+        $result = app(OfferAvailabilityProbe::class)
+            ->probeDomain('brevundar.tech', ['194.187.165.50']);
+
+        $this->assertFalse($result['ok']);
+        $this->assertSame('NXDOMAIN / no public DNS', $result['error']);
+        Http::assertNotSent(fn ($request) => str_starts_with($request->url(), 'https://brevundar.tech'));
     }
 
     public function test_cloudflare_managed_challenge_is_treated_as_live_edge(): void
@@ -253,7 +283,7 @@ class OfferAvailabilityProbeTest extends TestCase
 
         $this->assertTrue($result['ok']);
         $this->assertNull($result['error']);
-        Http::assertNotSent(fn ($request) => str_contains($request->url(), 'dns-query') || str_contains($request->url(), 'dns.google'));
+        Http::assertSent(fn ($request) => str_starts_with($request->url(), 'https://bystrozisk.live'));
     }
 
     public function test_php_no_input_file_specified_is_down(): void

@@ -93,14 +93,14 @@ class OfferAvailabilityProbe
             return ['ok' => false, 'error' => 'Empty domain'];
         }
 
+        $publicBlock = $this->publicDnsBlock($domain);
+        if ($publicBlock !== null) {
+            return ['ok' => false, 'error' => $publicBlock];
+        }
+
         $aRecords = $this->probeIps($domain, $extraIps);
         if ($aRecords === []) {
-            $ns = $this->publicDns->nameservers($domain);
-            if ($ns === []) {
-                return ['ok' => false, 'error' => 'NXDOMAIN / no public DNS'];
-            }
-
-            return ['ok' => false, 'error' => 'No A record (NS: '.implode(', ', array_slice($ns, 0, 2)).')'];
+            $aRecords = $this->publicDns->aRecords($domain);
         }
 
         return $this->httpProbe($domain, $aRecords);
@@ -126,15 +126,22 @@ class OfferAvailabilityProbe
         $ipsByHost = [];
 
         foreach ($hosts as $host) {
+            $publicBlock = $this->publicDnsBlock($host);
+            if ($publicBlock !== null) {
+                $out[$host] = ['ok' => false, 'error' => $publicBlock];
+
+                continue;
+            }
+
             $extra = $extraIpsByHost[$host] ?? [];
             $aRecords = $this->probeIps($host, $extra);
             if ($aRecords === []) {
-                $ns = $this->publicDns->nameservers($host);
+                $aRecords = $this->publicDns->aRecords($host);
+            }
+            if ($aRecords === []) {
                 $out[$host] = [
                     'ok' => false,
-                    'error' => $ns === []
-                        ? 'NXDOMAIN / no public DNS'
-                        : 'No A record (NS: '.implode(', ', array_slice($ns, 0, 2)).')',
+                    'error' => 'No A record (NS: '.implode(', ', array_slice($this->publicDns->nameservers($host), 0, 2)).')',
                 ];
 
                 continue;
@@ -488,6 +495,25 @@ class OfferAvailabilityProbe
             'Accept' => 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
             'Accept-Language' => 'en-US,en;q=0.9',
         ];
+    }
+
+    /**
+     * Public DNS first: a live nginx vhost on the Edge IP is not enough if the
+     * TLD still NXDOMAINs (registry serverHold). The user's browser cannot open
+     * that name, so the row must not stay green.
+     */
+    private function publicDnsBlock(string $domain): ?string
+    {
+        if ($this->publicDns->aRecords($domain) !== []) {
+            return null;
+        }
+
+        $ns = $this->publicDns->nameservers($domain);
+        if ($ns === []) {
+            return 'NXDOMAIN / no public DNS';
+        }
+
+        return 'No A record (NS: '.implode(', ', array_slice($ns, 0, 2)).')';
     }
 
     /**
