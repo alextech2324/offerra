@@ -154,6 +154,7 @@ usage() {
   echo "usage: offerra-edge bind <domain> <origin_ip> [cf.ini]" >&2
   echo "       offerra-edge unbind <domain>" >&2
   echo "       offerra-edge health" >&2
+  echo "       offerra-edge ratelimit" >&2
   exit 1
 }
 
@@ -163,6 +164,83 @@ valid_domain() {
 
 valid_ip() {
   echo "$1" | grep -Eq '^[0-9]{1,3}(\.[0-9]{1,3}){3}$'
+}
+
+remember_trusted_ip() {
+  local ip="$1"
+  local file="/etc/nginx/offerra-trusted-ips.inc"
+  valid_ip "$ip" || return 0
+  mkdir -p /etc/nginx
+  touch "$file"
+  grep -qE "^[[:space:]]*${ip}[[:space:]]" "$file" && return 0
+  echo "${ip} 1;" >> "$file"
+  return 0
+}
+
+# Per-IP + per-host ceilings. Generous so ad/CGNAT bursts stay green;
+# a single address dumping thousands of requests still gets 429.
+ensure_ratelimit() {
+  local inc="/etc/nginx/offerra-trusted-ips.inc"
+  local file="/etc/nginx/conf.d/offerra-ratelimit.conf"
+  local tmp prev
+  mkdir -p /etc/nginx/conf.d
+  touch "$inc"
+  if ! grep -qE '^[[:space:]]*127\.0\.0\.1[[:space:]]' "$inc"; then
+    echo '127.0.0.1 1;' >> "$inc"
+  fi
+  if [ -n "${SSH_CONNECTION:-}" ]; then
+    remember_trusted_ip "${SSH_CONNECTION%% *}"
+  fi
+  if [ -n "${SSH_CLIENT:-}" ]; then
+    remember_trusted_ip "${SSH_CLIENT%% *}"
+  fi
+  tmp="$(mktemp)"
+  cat > "$tmp" <<'NGINX'
+geo $offerra_trusted {
+    default 0;
+    include /etc/nginx/offerra-trusted-ips.inc;
+}
+map $offerra_trusted $offerra_limit_key {
+    0 $binary_remote_addr$server_name;
+    1 "";
+}
+map $offerra_trusted $offerra_ip_key {
+    0 $binary_remote_addr;
+    1 "";
+}
+limit_req_zone $offerra_limit_key zone=offerra_host:16m rate=80r/s;
+limit_req_zone $offerra_ip_key zone=offerra_ip:8m rate=250r/s;
+limit_conn_zone $offerra_limit_key zone=offerra_host_conn:8m;
+limit_conn_zone $offerra_ip_key zone=offerra_ip_conn:8m;
+limit_req_status 429;
+limit_conn_status 429;
+limit_req_log_level warn;
+limit_req zone=offerra_host burst=200 nodelay;
+limit_req zone=offerra_ip burst=500 nodelay;
+limit_conn offerra_host_conn 32;
+limit_conn offerra_ip_conn 128;
+NGINX
+  if cmp -s "$tmp" "$file" 2>/dev/null; then
+    rm -f "$tmp"
+  else
+    prev=""
+    if [ -f "$file" ]; then
+      prev="${file}.bak"
+      cp "$file" "$prev"
+    fi
+    mv "$tmp" "$file"
+    if ! nginx -t >/dev/null 2>&1; then
+      echo "WARN: ratelimit nginx -t failed" >&2
+      if [ -n "$prev" ]; then
+        mv "$prev" "$file"
+      else
+        rm -f "$file"
+      fi
+      return 1
+    fi
+    rm -f "$prev"
+  fi
+  return 0
 }
 
 site_path() {
@@ -306,6 +384,7 @@ case "$cmd" in
     ensure_resolv
     ensure_acme_webroot
     ensure_default_ssl
+    ensure_ratelimit || true
     have_cert=0
     if [ -f "/etc/letsencrypt/live/${domain}/fullchain.pem" ]; then
       have_cert=1
@@ -378,6 +457,7 @@ case "$cmd" in
     ensure_resolv
     ensure_acme_webroot
     ensure_default_ssl
+    ensure_ratelimit || true
     if systemctl is-active --quiet nginx; then
       nginx -t >/dev/null && systemctl reload nginx || true
     else
@@ -387,8 +467,22 @@ case "$cmd" in
     echo "geoip_mmdb=$([ -f /usr/share/GeoIP/dbip-country-lite.mmdb ] && echo yes || echo no)"
     echo "certbot=$(command -v certbot >/dev/null && echo yes || echo no)"
     echo "sites=$(ls -1 /etc/nginx/sites-enabled/offerra-*.conf 2>/dev/null | wc -l)"
+    echo "ratelimit=$([ -f /etc/nginx/conf.d/offerra-ratelimit.conf ] && echo on || echo off)"
     echo "ipv6=$(cat /proc/sys/net/ipv6/conf/all/disable_ipv6 2>/dev/null || echo ?)"
     curl -sI --max-time 4 http://127.0.0.1/ | head -n 1 || true
+    echo "RESULT: OK"
+    ;;
+  ratelimit)
+    ensure_ratelimit
+    nginx -t
+    if systemctl is-active --quiet nginx; then
+      systemctl reload nginx
+    else
+      systemctl start nginx
+    fi
+    echo "ratelimit=on"
+    echo "trusted=$(grep -cE '^[0-9]' /etc/nginx/offerra-trusted-ips.inc 2>/dev/null || echo 0)"
+    echo "nginx=$(systemctl is-active nginx)"
     echo "RESULT: OK"
     ;;
   *)

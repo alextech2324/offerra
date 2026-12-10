@@ -226,19 +226,50 @@ class EdgeProxyService
         }
 
         try {
+            $this->ensureHelperOnProxy($proxy);
             $out = $this->ssh->exec(
                 (string) $proxy->host,
                 (int) ($proxy->port ?: 22),
                 (string) $proxy->username,
                 (string) $proxy->password,
                 'offerra-edge health',
-                25,
+                45,
             );
             $ok = str_contains($out, 'RESULT: OK') && str_contains($out, 'nginx=active');
 
             return [
                 'ok' => $ok,
                 'message' => $ok ? 'nginx active' : trim(preg_replace('/\s+/', ' ', $out) ?? $out),
+            ];
+        } catch (\Throwable $e) {
+            return ['ok' => false, 'message' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * @return array{ok: bool, message: string}
+     */
+    public function applyRatelimit(ProxyServer $proxy): array
+    {
+        if (! $proxy->hasSshCredentials()) {
+            return ['ok' => false, 'message' => 'Немає SSH-креденшалів'];
+        }
+
+        try {
+            $this->ensureHelperOnProxy($proxy);
+            $out = $this->ssh->exec(
+                (string) $proxy->host,
+                (int) ($proxy->port ?: 22),
+                (string) $proxy->username,
+                (string) $proxy->password,
+                'offerra-edge ratelimit',
+                45,
+            );
+            $ok = str_contains($out, 'RESULT: OK') && str_contains($out, 'ratelimit=on');
+
+            return [
+                'ok' => $ok,
+                'message' => $ok ? 'ratelimit on' : trim(preg_replace('/\s+/', ' ', $out) ?? $out),
             ];
         } catch (\Throwable $e) {
             return ['ok' => false, 'message' => $e->getMessage()];
