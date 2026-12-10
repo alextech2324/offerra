@@ -307,6 +307,43 @@ class EdgeProxyService
         }
     }
 
+    /**
+     * Origin IP currently in this offer's Edge nginx vhost, or null when
+     * the site is not on a proxy / the vhost is missing.
+     */
+    public function nginxUpstreamIp(Offer $offer): ?string
+    {
+        $meta = is_array($offer->infra_meta) ? $offer->infra_meta : [];
+        if (($meta['edge'] ?? '') !== 'proxy') {
+            return null;
+        }
+
+        $proxy = $this->proxyFromMeta($meta);
+        if ($proxy === null || ! $proxy->hasSshCredentials()) {
+            return null;
+        }
+
+        $domain = $this->normalizedDomain($offer);
+        try {
+            $out = trim($this->ssh->exec(
+                (string) $proxy->host,
+                (int) ($proxy->port ?: 22),
+                (string) $proxy->username,
+                (string) $proxy->password,
+                'awk \'/proxy_pass http:\\/\\//{print; exit}\' '.escapeshellarg('/etc/nginx/sites-available/offerra-'.$domain.'.conf').' 2>/dev/null',
+                15,
+            ));
+        } catch (\Throwable) {
+            return null;
+        }
+
+        if (preg_match('/proxy_pass\s+http:\/\/(\d{1,3}(?:\.\d{1,3}){3})/', $out, $m) !== 1) {
+            return null;
+        }
+
+        return $m[1];
+    }
+
     public function dropSite(Offer $offer): void
     {
         $meta = is_array($offer->infra_meta) ? $offer->infra_meta : [];

@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Models\Offer;
 use App\Services\CloudflareClient;
+use App\Services\EdgeProxyService;
 use App\Services\OriginHostService;
 use App\Services\OriginPool;
 use App\Support\CloudflareZoneCutover;
@@ -39,7 +40,7 @@ class PurgeOfferFromOriginJob implements ShouldBeUnique, ShouldQueue
         return $this->offerId.':'.strtolower(trim($this->host));
     }
 
-    public function handle(OriginPool $pool, OriginHostService $origin, CloudflareClient $cloudflare): void
+    public function handle(OriginPool $pool, OriginHostService $origin, CloudflareClient $cloudflare, ?EdgeProxyService $edge = null): void
     {
         $host = strtolower(trim($this->host));
         if ($host === '') {
@@ -89,6 +90,23 @@ class PurgeOfferFromOriginJob implements ShouldBeUnique, ShouldQueue
             $this->retryLater(300);
 
             return;
+        }
+
+        $meta = is_array($offer->infra_meta) ? $offer->infra_meta : [];
+        if (($meta['edge'] ?? '') === 'proxy') {
+            $edge ??= app(EdgeProxyService::class);
+            $upstream = strtolower((string) ($edge->nginxUpstreamIp($offer) ?? ''));
+            if ($upstream === '' || $upstream === $host) {
+                Log::info('Origin purge waiting — Edge still proxies to old origin', [
+                    'offer' => $this->offerId,
+                    'domain' => $domain,
+                    'from' => $host,
+                    'upstream' => $upstream !== '' ? $upstream : 'unknown',
+                ]);
+                $this->retryLater(90);
+
+                return;
+            }
         }
 
         try {

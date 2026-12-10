@@ -255,4 +255,27 @@ class OfferAvailabilityProbeTest extends TestCase
         $this->assertNull($result['error']);
         Http::assertNotSent(fn ($request) => str_contains($request->url(), 'dns-query') || str_contains($request->url(), 'dns.google'));
     }
+
+    public function test_php_no_input_file_specified_is_down(): void
+    {
+        Http::fake(function ($request) {
+            if (str_contains($request->url(), 'dns-query') || str_contains($request->url(), 'dns.google')) {
+                return Http::response([
+                    'Status' => 0,
+                    'Answer' => [['data' => '194.187.165.50']],
+                ]);
+            }
+
+            if ($request->method() === 'HEAD') {
+                return Http::response('', 200);
+            }
+
+            return Http::response('No input file specified.', 404);
+        });
+
+        $result = app(OfferAvailabilityProbe::class)->probeDomain('podzialunek-pl.pro');
+
+        $this->assertFalse($result['ok']);
+        $this->assertSame('Origin PHP: No input file specified', $result['error']);
+    }
 }

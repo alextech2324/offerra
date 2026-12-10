@@ -370,6 +370,11 @@ class OfferAvailabilityProbe
             return ['ok' => false, 'error' => 'HEAD not allowed', 'retry_get' => true];
         }
 
+        // HEAD 2xx has no body; parking / empty-PHP pages look live until GET.
+        if ($usedHead && $status >= 200 && $status < 400) {
+            return ['ok' => false, 'error' => 'HEAD needs body', 'retry_get' => true];
+        }
+
         // Cloudflare phishing interstitial is HTTP 403 with Cf-Ray. That used
         // to look like a live WAF/challenge edge and stay green.
         if ($this->looksLikePhishingInterstitial($response)) {
@@ -377,6 +382,9 @@ class OfferAvailabilityProbe
         }
 
         if ($status >= 200 && $status < 400) {
+            if ($this->looksLikeMissingPhpScript($response)) {
+                return ['ok' => false, 'error' => 'Origin PHP: No input file specified'];
+            }
             if ($this->looksLikeParking($response)) {
                 return ['ok' => false, 'error' => 'Parking / for-sale page'];
             }
@@ -394,6 +402,10 @@ class OfferAvailabilityProbe
         }
 
         if ($status === 404) {
+            if ($this->looksLikeMissingPhpScript($response)) {
+                return ['ok' => false, 'error' => 'Origin PHP: No input file specified'];
+            }
+
             return ['ok' => false, 'error' => 'HTTP 404'];
         }
 
@@ -442,6 +454,13 @@ class OfferAvailabilityProbe
         return str_contains($body, 'suspected phishing')
             || str_contains($body, 'reported for potential phishing')
             || str_contains($body, 'deceptive site ahead');
+    }
+
+    private function looksLikeMissingPhpScript(Response $response): bool
+    {
+        $body = strtolower(trim((string) $response->body()));
+
+        return str_contains($body, 'no input file specified');
     }
 
     private function looksLikeParking(Response $response): bool

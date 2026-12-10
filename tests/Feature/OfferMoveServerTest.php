@@ -276,6 +276,40 @@ class OfferMoveServerTest extends TestCase
             ->handle(app(OriginPool::class), $origin, $cloudflare);
     }
 
+    public function test_purge_job_skips_delete_while_edge_still_on_old_host(): void
+    {
+        $user = User::factory()->create();
+        UserSetting::query()->create(['user_id' => $user->id]);
+        $old = $this->origin('10.11.0.1');
+        $this->origin('10.11.0.2');
+        $offer = $this->offer($user, 'stale-edge.tech', '10.11.0.2');
+        $offer->forceFill([
+            'infra_meta' => [
+                'deploy_host' => '10.11.0.2',
+                'edge' => 'proxy',
+                'edge_proxy_id' => 5,
+                'cloudflare_zone_id' => 'zone-edge',
+            ],
+        ])->save();
+
+        $origin = Mockery::mock(OriginHostService::class);
+        $origin->shouldReceive('hostHasOfferIndex')->andReturn(true);
+        $origin->shouldNotReceive('deleteWebRoot');
+
+        $cloudflare = Mockery::mock(CloudflareClient::class);
+        $cloudflare->shouldReceive('listARecords')->andReturn([
+            ['content' => '194.187.165.50'],
+        ]);
+
+        $edge = Mockery::mock(EdgeProxyService::class);
+        $edge->shouldReceive('nginxUpstreamIp')
+            ->once()
+            ->andReturn($old->host);
+
+        (new PurgeOfferFromOriginJob($offer->id, $old->host))
+            ->handle(app(OriginPool::class), $origin, $cloudflare, $edge);
+    }
+
     public function test_proxy_edge_rebind_updates_upstream_instead_of_orange_a(): void
     {
         $user = User::factory()->create();
