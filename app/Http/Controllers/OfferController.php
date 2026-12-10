@@ -73,6 +73,7 @@ class OfferController extends Controller
                 'langs' => (clone $baseQuery)->reorder()->distinct()->orderBy('lang')->pluck('lang')->values()->all(),
                 'templates' => (clone $baseQuery)->reorder()->whereNotNull('template')->where('template', '!=', '')->distinct()->orderBy('template')->pluck('template')->values()->all(),
                 'panels' => (clone $baseQuery)->reorder()->whereNotNull('deploy_panel_name')->where('deploy_panel_name', '!=', '')->distinct()->orderBy('deploy_panel_name')->pluck('deploy_panel_name')->values()->all(),
+                'proxies' => $this->proxyFilterOptions(),
             ],
             'createdCounts' => $this->createdCounts($baseQuery, $today),
             'downCount' => $this->downOffersQuery($user)->count(),
@@ -199,7 +200,7 @@ class OfferController extends Controller
             'lang' => strtolower(request()->string('lang')->toString()),
             'template' => trim(request()->string('template')->toString()),
             'panel' => trim(request()->string('panel')->toString()),
-            'edge' => '',
+            'edge' => $this->normalizeEdgeFilter(request()->string('edge')->toString()),
             'indexing' => request()->string('indexing')->toString(),
             'google_index' => request()->string('google_index')->toString(),
             'availability' => request()->string('availability')->toString(),
@@ -230,6 +231,36 @@ class OfferController extends Controller
         );
 
         $query->whereRaw('LOWER('.$column.') LIKE ? ESCAPE ?', ['%'.$escaped.'%', '\\']);
+    }
+
+    private function normalizeEdgeFilter(string $edge): string
+    {
+        $edge = strtolower(trim($edge));
+        if (in_array($edge, ['proxy', 'cloudflare'], true)) {
+            return $edge;
+        }
+        if (preg_match('/^proxy:(\d+)$/', $edge, $m) === 1 && (int) $m[1] > 0) {
+            return 'proxy:'.(int) $m[1];
+        }
+
+        return '';
+    }
+
+    /**
+     * @return list<array{id: int, label: string, host: string}>
+     */
+    private function proxyFilterOptions(): array
+    {
+        return ProxyServer::query()
+            ->orderBy('id')
+            ->get()
+            ->map(fn (ProxyServer $server) => [
+                'id' => (int) $server->id,
+                'label' => $server->displayLabel(),
+                'host' => (string) $server->host,
+            ])
+            ->values()
+            ->all();
     }
 
     private function normalizeDomainFilter(string $domain): string
@@ -342,6 +373,29 @@ class OfferController extends Controller
             $query->where(function (Builder $builder) use ($panel) {
                 $builder->where('deploy_panel_name', $panel)
                     ->orWhere('infra_meta->deploy_host', $panel);
+            });
+        }
+
+        $edge = (string) ($filters['edge'] ?? '');
+        if ($edge === 'proxy') {
+            $query->where('infra_meta->edge', 'proxy');
+        } elseif ($edge === 'cloudflare') {
+            $query->where(function (Builder $builder): void {
+                $builder->whereNull('infra_meta->edge')
+                    ->orWhere('infra_meta->edge', '!=', 'proxy');
+            });
+        } elseif (preg_match('/^proxy:(\d+)$/', $edge, $m) === 1) {
+            $proxyId = (int) $m[1];
+            $proxyHost = trim((string) (ProxyServer::query()->find($proxyId)?->host ?? ''));
+            $query->where(function (Builder $builder) use ($proxyId, $proxyHost): void {
+                $builder->where('infra_meta->edge_proxy_id', $proxyId)
+                    ->orWhere('infra_meta->options->edge_proxy_id', $proxyId);
+                if ($proxyHost !== '') {
+                    $builder->orWhere(function (Builder $inner) use ($proxyHost): void {
+                        $inner->where('infra_meta->edge', 'proxy')
+                            ->where('infra_meta->edge_ip', $proxyHost);
+                    });
+                }
             });
         }
 
@@ -1296,6 +1350,7 @@ class OfferController extends Controller
                 'langs' => (clone $baseQuery)->reorder()->distinct()->orderBy('lang')->pluck('lang')->values()->all(),
                 'templates' => (clone $baseQuery)->reorder()->whereNotNull('template')->where('template', '!=', '')->distinct()->orderBy('template')->pluck('template')->values()->all(),
                 'panels' => (clone $baseQuery)->reorder()->whereNotNull('deploy_panel_name')->where('deploy_panel_name', '!=', '')->distinct()->orderBy('deploy_panel_name')->pluck('deploy_panel_name')->values()->all(),
+                'proxies' => $this->proxyFilterOptions(),
             ],
             'createdCounts' => $this->createdCounts($baseQuery, $today, 'archived_at'),
             'perPageOptions' => self::PER_PAGE_OPTIONS,

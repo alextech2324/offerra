@@ -72,7 +72,28 @@ function buildQueryParams(filters, overrides = {}) {
     return params;
 }
 
-function buildActiveFilterChips(filters, users) {
+function edgeFilterChip(filters, proxies = []) {
+    const edge = String(filters.edge ?? '');
+    if (!edge) {
+        return null;
+    }
+    if (edge === 'proxy') {
+        return { id: 'edge', label: 'Проксі: усі', clear: { edge: '' } };
+    }
+    if (edge === 'cloudflare') {
+        return { id: 'edge', label: 'Cloudflare', clear: { edge: '' } };
+    }
+    const match = edge.match(/^proxy:(\d+)$/);
+    if (!match) {
+        return null;
+    }
+    const proxy = proxies.find((item) => String(item.id) === match[1]);
+    const name = proxy?.label || proxy?.host || `#${match[1]}`;
+
+    return { id: 'edge', label: `Проксі: ${name}`, clear: { edge: '' } };
+}
+
+function buildActiveFilterChips(filters, users, proxies = []) {
     const chips = [];
 
     if (filters.brand) {
@@ -92,6 +113,10 @@ function buildActiveFilterChips(filters, users) {
     }
     if (filters.panel) {
         chips.push({ id: 'panel', label: `Server: ${filters.panel}`, clear: { panel: '' } });
+    }
+    const edgeChip = edgeFilterChip(filters, proxies);
+    if (edgeChip) {
+        chips.push(edgeChip);
     }
     if (filters.user) {
         const user = users.find((item) => String(item.id) === String(filters.user));
@@ -178,12 +203,13 @@ export default function Archive({
     const langs = filterOptions.langs ?? [];
     const templateOptions = filterOptions.templates ?? [];
     const panelOptions = filterOptions.panels ?? [];
+    const proxyOptions = filterOptions.proxies ?? [];
 
     const canManageOffer = (offer) => canManageAllOffers || offer.user_id === auth?.user?.id;
 
     const activeChips = useMemo(
-        () => buildActiveFilterChips(filters, users),
-        [filters, users],
+        () => buildActiveFilterChips(filters, users, proxyOptions),
+        [filters, users, proxyOptions],
     );
 
     const reloadArchive = (overrides = {}) => {
@@ -202,6 +228,7 @@ export default function Archive({
             lang: '',
             template: '',
             panel: '',
+            edge: '',
             user: '',
             archive_status: '',
             archive_reason: '',
@@ -396,6 +423,20 @@ export default function Archive({
                         <option value="">Servers</option>
                         {panelOptions.map((panel) => (
                             <option key={panel} value={panel}>{panel}</option>
+                        ))}
+                    </select>
+                    <select
+                        aria-label="Proxy"
+                        value={filters.edge ?? ''}
+                        onChange={(e) => reloadArchive({ edge: e.target.value })}
+                    >
+                        <option value="">Проксі</option>
+                        <option value="proxy">Усі проксі</option>
+                        <option value="cloudflare">Cloudflare</option>
+                        {proxyOptions.map((proxy) => (
+                            <option key={proxy.id} value={`proxy:${proxy.id}`}>
+                                {proxy.label || proxy.host}
+                            </option>
                         ))}
                     </select>
                     {showUserColumn && users.length > 0 && (

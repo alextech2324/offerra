@@ -587,7 +587,28 @@ function buildQueryParams(filters, overrides = {}) {
     return params;
 }
 
-function buildActiveFilterChips(filters, users) {
+function edgeFilterChip(filters, proxies = []) {
+    const edge = String(filters.edge ?? '');
+    if (!edge) {
+        return null;
+    }
+    if (edge === 'proxy') {
+        return { id: 'edge', label: 'Проксі: усі', clear: { edge: '' } };
+    }
+    if (edge === 'cloudflare') {
+        return { id: 'edge', label: 'Cloudflare', clear: { edge: '' } };
+    }
+    const match = edge.match(/^proxy:(\d+)$/);
+    if (!match) {
+        return null;
+    }
+    const proxy = proxies.find((item) => String(item.id) === match[1]);
+    const name = proxy?.label || proxy?.host || `#${match[1]}`;
+
+    return { id: 'edge', label: `Проксі: ${name}`, clear: { edge: '' } };
+}
+
+function buildActiveFilterChips(filters, users, proxies = []) {
     const chips = [];
 
     if (filters.brand) {
@@ -636,6 +657,11 @@ function buildActiveFilterChips(filters, users) {
             label: `Server: ${filters.panel}`,
             clear: { panel: '' },
         });
+    }
+
+    const edgeChip = edgeFilterChip(filters, proxies);
+    if (edgeChip) {
+        chips.push(edgeChip);
     }
 
     if (filters.user) {
@@ -827,6 +853,7 @@ export default function OffersIndex({
     const langs = filterOptions.langs ?? [];
     const templateOptions = filterOptions.templates ?? [];
     const panelOptions = filterOptions.panels ?? [];
+    const proxyOptions = filterOptions.proxies ?? [];
 
     const availableColumns = useMemo(
         () => OFFER_TABLE_COLUMNS.filter((col) => !col.adminOnly || showUserColumn),
@@ -1540,8 +1567,8 @@ export default function OffersIndex({
     };
 
     const activeFilterChips = useMemo(
-        () => buildActiveFilterChips(filters, users),
-        [filters, users],
+        () => buildActiveFilterChips(filters, users, proxyOptions),
+        [filters, users, proxyOptions],
     );
 
     const hasActiveFilters = activeFilterChips.length > 0;
@@ -1994,6 +2021,20 @@ export default function OffersIndex({
                     {panelOptions.map((panel) => (
                         <option key={panel} value={panel}>
                             {panel}
+                        </option>
+                    ))}
+                </select>
+                <select
+                    aria-label="Proxy"
+                    value={filters.edge ?? ''}
+                    onChange={(e) => reloadOffers({ edge: e.target.value })}
+                >
+                    <option value="">Проксі</option>
+                    <option value="proxy">Усі проксі</option>
+                    <option value="cloudflare">Cloudflare</option>
+                    {proxyOptions.map((proxy) => (
+                        <option key={proxy.id} value={`proxy:${proxy.id}`}>
+                            {proxy.label || proxy.host}
                         </option>
                     ))}
                 </select>
