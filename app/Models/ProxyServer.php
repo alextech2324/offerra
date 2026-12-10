@@ -102,14 +102,24 @@ class ProxyServer extends Model
 
     public function offerCount(): int
     {
+        $id = (int) $this->id;
+        $host = trim((string) $this->host);
+
         return Offer::query()
             ->whereNotIn('status', ['archived', 'archiving', 'purging', 'teardown_failed'])
-            ->where(function ($query): void {
-                $query->where('infra_meta->edge_proxy_id', $this->id)
-                    ->orWhere('infra_meta->options->edge_proxy_id', $this->id)
-                    ->orWhere(function ($inner): void {
-                        $inner->where('infra_meta->edge', 'proxy')
-                            ->where('infra_meta->edge_ip', $this->host);
+            ->where(function ($query) use ($id, $host): void {
+                $query->where('infra_meta->edge_proxy_id', $id)
+                    ->orWhere(function ($inner) use ($id, $host): void {
+                        $inner->where(function ($missing): void {
+                            $missing->whereNull('infra_meta->edge_proxy_id')
+                                ->orWhere('infra_meta->edge_proxy_id', 0);
+                        })->where(function ($fallback) use ($id, $host): void {
+                            $fallback->where('infra_meta->options->edge_proxy_id', $id)
+                                ->orWhere(function ($byIp) use ($host): void {
+                                    $byIp->where('infra_meta->edge', 'proxy')
+                                        ->where('infra_meta->edge_ip', $host);
+                                });
+                        });
                     });
             })
             ->count();

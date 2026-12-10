@@ -68,8 +68,14 @@ class SwitchOfferEdgeJob implements ShouldBeUnique, ShouldQueue
                 RecheckInfrastructureDnsJob::dispatch($offer->id)->delay(now()->addSeconds(20));
             }
         } catch (\Throwable $e) {
-            if (str_contains($e->getMessage(), 'зайнятий')) {
-                $this->release(20);
+            $message = $e->getMessage();
+            $retryBusy = str_contains($message, 'зайнятий');
+            $retryCf = str_contains($message, 'cURL error 28')
+                || str_contains($message, 'Resolving timed out')
+                || str_contains($message, 'timed out after');
+
+            if (($retryBusy || $retryCf) && $this->attempts() < $this->tries) {
+                $this->release($retryBusy ? 20 : 30);
 
                 return;
             }

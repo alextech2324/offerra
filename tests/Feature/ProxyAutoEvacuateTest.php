@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Models\UserSetting;
 use App\Services\EdgeProxyService;
 use App\Services\ProxyAutoEvacuateService;
+use App\Services\ProxyEvacuationService;
 use App\Services\TelegramNotifier;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -143,6 +144,25 @@ class ProxyAutoEvacuateTest extends TestCase
                 'message' => $ok ? 'nginx active' : 'SSH timeout',
             ]);
         });
+    }
+
+    public function test_hopped_offer_with_stale_options_is_not_counted_on_old_proxy(): void
+    {
+        $dead = $this->deadProxy(minutesDown: 11);
+        $live = $this->liveProxy();
+        $offer = $this->offerOn($dead);
+        $offer->forceFill([
+            'infra_meta' => [
+                'edge' => 'proxy',
+                'edge_proxy_id' => $live->id,
+                'edge_ip' => $live->host,
+                'options' => ['edge_proxy_id' => $dead->id],
+            ],
+        ])->save();
+
+        $this->assertSame(0, $dead->offerCount());
+        $this->assertSame(1, $live->offerCount());
+        $this->assertSame([], app(ProxyEvacuationService::class)->offerIdsOn($dead));
     }
 
     private function liveProxy(string $host = '10.9.0.2'): ProxyServer

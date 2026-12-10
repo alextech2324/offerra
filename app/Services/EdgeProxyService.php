@@ -153,6 +153,10 @@ class EdgeProxyService
         $meta['edge_proxy_id'] = $proxy->id;
         $meta['edge_ip'] = $proxy->host;
         $meta['dns'] = 'pending';
+        $options = is_array($meta['options'] ?? null) ? $meta['options'] : [];
+        $options['edge'] = 'proxy';
+        $options['edge_proxy_id'] = (int) $proxy->id;
+        $meta['options'] = $options;
         unset($meta['dns_error'], $meta['edge_error']);
 
         $offer->update([

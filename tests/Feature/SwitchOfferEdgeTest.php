@@ -400,4 +400,42 @@ class SwitchOfferEdgeTest extends TestCase
         $this->assertNull($offer->infra_error);
         $this->assertArrayNotHasKey('edge_error', is_array($offer->infra_meta) ? $offer->infra_meta : []);
     }
+
+    public function test_cloudflare_resolve_timeout_does_not_mark_offer_failed(): void
+    {
+        $owner = User::factory()->create();
+        $owner->settings()->create([]);
+        $offer = Offer::query()->create([
+            'user_id' => $owner->id,
+            'folder' => 'cf-timeout.live',
+            'brand' => 'Timeout',
+            'domain' => 'cf-timeout.live',
+            'geo' => 'IT',
+            'lang' => 'it',
+            'template' => 'default',
+            'status' => 'deployed',
+            'from_search_team' => false,
+            'provision_infrastructure' => true,
+            'infra_status' => 'ready',
+            'infra_meta' => ['deploy_host' => '10.0.0.8', 'edge' => 'proxy', 'edge_proxy_id' => 1],
+        ]);
+        $proxy = ProxyServer::query()->create([
+            'host' => '192.142.46.149',
+            'port' => 22,
+            'username' => 'root',
+            'password' => 'secret',
+            'is_active' => true,
+        ]);
+
+        $edge = Mockery::mock(EdgeProxyService::class);
+        $edge->shouldReceive('attach')
+            ->once()
+            ->andThrow(new \RuntimeException('cURL error 28: Resolving timed out after 10000 milliseconds for https://api.cloudflare.com/client/v4/zones/x/dns_records?type=A&name=cf-timeout.live'));
+
+        (new SwitchOfferEdgeJob($offer->id, 'proxy:'.$proxy->id))->handle($edge);
+
+        $offer->refresh();
+        $this->assertNull($offer->infra_error);
+        $this->assertArrayNotHasKey('edge_error', is_array($offer->infra_meta) ? $offer->infra_meta : []);
+    }
 }

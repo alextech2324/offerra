@@ -87,11 +87,14 @@ class ProxyEvacuationService
     private function offerIsOn(Offer $offer, int $proxyId, string $host): bool
     {
         $meta = is_array($offer->infra_meta) ? $offer->infra_meta : [];
-        if ((int) ($meta['edge_proxy_id'] ?? 0) === $proxyId) {
-            return true;
+        $bound = (int) ($meta['edge_proxy_id'] ?? 0);
+        if ($bound > 0) {
+            return $bound === $proxyId;
         }
-        if ((int) (($meta['options']['edge_proxy_id'] ?? 0)) === $proxyId) {
-            return true;
+
+        $fromOptions = (int) (($meta['options']['edge_proxy_id'] ?? 0));
+        if ($fromOptions > 0) {
+            return $fromOptions === $proxyId;
         }
 
         return ($meta['edge'] ?? '') === 'proxy'
