@@ -88,6 +88,12 @@ class RebindOfferDnsJob implements ShouldBeUnique, ShouldQueue
                 'error' => $message,
             ]);
 
+            if (str_contains($message, 'зайнятий') && $this->attempts() < $this->tries) {
+                $this->retryLater(20);
+
+                return;
+            }
+
             if ($is429 && $this->attempts() < $this->tries) {
                 throw $e; // let queue retry with backoff
             }

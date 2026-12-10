@@ -310,6 +310,37 @@ class OfferMoveServerTest extends TestCase
             ->handle($provisioner, $origin, $edge);
     }
 
+    public function test_proxy_edge_rebind_retries_when_proxy_is_busy(): void
+    {
+        $user = User::factory()->create();
+        UserSetting::query()->create(['user_id' => $user->id]);
+        $offer = $this->offer($user, 'busy-move.tech', '10.10.0.1');
+        $offer->forceFill([
+            'infra_meta' => [
+                'deploy_host' => '10.10.0.1',
+                'edge' => 'proxy',
+                'edge_proxy_id' => 3,
+            ],
+        ])->save();
+
+        $origin = Mockery::mock(OriginHostService::class);
+        $origin->shouldReceive('hostHasOfferIndex')->andReturn(true);
+
+        $edge = Mockery::mock(EdgeProxyService::class);
+        $edge->shouldReceive('retargetOrigin')
+            ->once()
+            ->andThrow(new \RuntimeException('Проксі зараз зайнятий іншим доменом — повторіть.'));
+
+        $provisioner = Mockery::mock(InfrastructureProvisioner::class);
+        $provisioner->shouldNotReceive('rebindARecord');
+
+        (new RebindOfferDnsJob($offer->id, '10.10.0.2'))
+            ->handle($provisioner, $origin, $edge);
+
+        $offer->refresh();
+        $this->assertArrayNotHasKey('dns_error', is_array($offer->infra_meta) ? $offer->infra_meta : []);
+    }
+
     public function test_purge_job_gives_up_when_old_host_left_the_pool(): void
     {
         $user = User::factory()->create();
