@@ -256,6 +256,20 @@ function registrarLabel(id) {
     return id === 'namesilo' ? 'NameSilo' : 'Dynadot';
 }
 
+function pickSelectedRegistrar(registrars, draft = {}) {
+    const usable = (id) => registrars.some((item) => item.id === id && item.can_search);
+    if (usable(draft.selectedRegistrar)) {
+        return draft.selectedRegistrar;
+    }
+
+    const fromPack = (draft.bulkItems ?? []).find((item) => usable(item.registrar))?.registrar;
+    if (fromPack) {
+        return fromPack;
+    }
+
+    return registrars.find((item) => item.can_search)?.id ?? 'dynadot';
+}
+
 function makePackItem(domain, searchItem = null, { owned = false, registrar = 'dynadot' } = {}) {
     const price = searchItem?.price ?? null;
     const amount = parseDomainPriceAmount(price);
@@ -381,7 +395,7 @@ export default function OffersCreate({
     const [dynadotBalance, setDynadotBalance] = useState(null);
     const [dynadotBalanceLoading, setDynadotBalanceLoading] = useState(false);
     const [selectedRegistrar, setSelectedRegistrar] = useState(
-        () => registrars.find((item) => item.can_search)?.id ?? 'dynadot',
+        () => pickSelectedRegistrar(registrars, initial),
     );
     const selectedRegistrarMeta = registrars.find((item) => item.id === selectedRegistrar) ?? null;
     const canSearchRegistrar = Boolean(selectedRegistrarMeta?.can_search);
@@ -598,6 +612,7 @@ export default function OffersCreate({
                 setStep(restored.step);
                 setBulkItems(restored.bulkItems);
                 setDomainPurchasedViaPanel(restored.domainPurchasedViaPanel);
+                setSelectedRegistrar(pickSelectedRegistrar(registrars, restored));
                 setBulkSubmitting(false);
                 skipPersist.current = false;
                 if (hasLinkPrefill) {
@@ -646,8 +661,8 @@ export default function OffersCreate({
             return;
         }
 
-        saveWizardState(step, data, { bulkItems, domainPurchasedViaPanel });
-    }, [step, data, bulkItems, domainPurchasedViaPanel, processing, generating, bulkSubmitting]);
+        saveWizardState(step, data, { bulkItems, domainPurchasedViaPanel, selectedRegistrar });
+    }, [step, data, bulkItems, domainPurchasedViaPanel, selectedRegistrar, processing, generating, bulkSubmitting]);
 
     useEffect(() => {
         const flushDraft = () => {
@@ -655,7 +670,7 @@ export default function OffersCreate({
                 return;
             }
 
-            saveWizardState(step, data, { bulkItems, domainPurchasedViaPanel });
+            saveWizardState(step, data, { bulkItems, domainPurchasedViaPanel, selectedRegistrar });
         };
 
         const onVisibility = () => {
@@ -671,7 +686,7 @@ export default function OffersCreate({
             window.removeEventListener('pagehide', flushDraft);
             document.removeEventListener('visibilitychange', onVisibility);
         };
-    }, [step, data, bulkItems, domainPurchasedViaPanel, processing, generating, bulkSubmitting]);
+    }, [step, data, bulkItems, domainPurchasedViaPanel, selectedRegistrar, processing, generating, bulkSubmitting]);
 
     const discardDraft = () => {
         if (!draftHasProgress({ step, data, bulkItems, domainPurchasedViaPanel })) {

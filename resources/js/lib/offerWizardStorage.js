@@ -27,12 +27,17 @@ function normalizeBulkItems(items) {
                 ? item.purchaseStatus
                 : 'pending';
 
+            const registrar = item.registrar === 'namesilo' || item.registrar === 'dynadot'
+                ? item.registrar
+                : '';
+
             return {
                 domain: String(item.domain).trim().toLowerCase(),
                 template: typeof item.template === 'string' ? item.template : '',
                 price: item.price ?? null,
                 amount: typeof item.amount === 'number' && !Number.isNaN(item.amount) ? item.amount : null,
                 currency: typeof item.currency === 'string' ? item.currency : '',
+                registrar,
                 // Mid-purchase should not stick as "buying" after reload.
                 purchaseStatus: status === 'buying' ? 'pending' : status,
                 purchaseError: typeof item.purchaseError === 'string' ? item.purchaseError : null,
@@ -46,6 +51,7 @@ function emptyState(defaults) {
         data: defaults,
         bulkItems: [],
         domainPurchasedViaPanel: false,
+        selectedRegistrar: '',
     };
 }
 
@@ -55,11 +61,16 @@ function parseStored(raw, defaults) {
         ? Math.min(Math.max(parsed.step, 0), 3)
         : 0;
 
+    const selectedRegistrar = parsed.selectedRegistrar === 'namesilo' || parsed.selectedRegistrar === 'dynadot'
+        ? parsed.selectedRegistrar
+        : '';
+
     return {
         step,
         data: { ...defaults, ...(parsed.data ?? {}) },
         bulkItems: normalizeBulkItems(parsed.bulkItems),
         domainPurchasedViaPanel: Boolean(parsed.domainPurchasedViaPanel),
+        selectedRegistrar,
     };
 }
 
@@ -152,11 +163,16 @@ export function saveWizardState(step, data, extras = {}) {
     }
 
     try {
+        const selectedRegistrar = extras.selectedRegistrar === 'namesilo' || extras.selectedRegistrar === 'dynadot'
+            ? extras.selectedRegistrar
+            : '';
+
         store.setItem(WIZARD_STORAGE_KEY, JSON.stringify({
             step,
             data,
             bulkItems: normalizeBulkItems(extras.bulkItems),
             domainPurchasedViaPanel: Boolean(extras.domainPurchasedViaPanel),
+            selectedRegistrar,
             updatedAt: new Date().toISOString(),
         }));
     } catch {

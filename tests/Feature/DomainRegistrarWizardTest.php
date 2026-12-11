@@ -60,7 +60,8 @@ class DomainRegistrarWizardTest extends TestCase
             ->assertJsonPath('ok', true)
             ->assertJsonPath('registrar', 'namesilo')
             ->assertJsonPath('results.0.domain', 'nubia.com')
-            ->assertJsonPath('results.0.available', true);
+            ->assertJsonPath('results.0.available', true)
+            ->assertJsonPath('results.0.registrar', 'namesilo');
     }
 
     public function test_search_namesilo_without_key_fails(): void

@@ -68,4 +68,24 @@ final class DomainRegistrar
             );
         }
     }
+
+    public static function other(string $registrar): string
+    {
+        return self::normalize($registrar) === self::NAMESILO ? self::DYNADOT : self::NAMESILO;
+    }
+
+    public static function isNotInAccountError(?string $message): bool
+    {
+        if ($message === null || $message === '') {
+            return false;
+        }
+
+        $normalized = strtolower($message);
+
+        return str_contains($normalized, 'not in your account')
+            || str_contains($normalized, 'could not find')
+            || str_contains($normalized, 'не в цьому акаунті')
+            || str_contains($normalized, 'no such domain')
+            || str_contains($normalized, 'is not active');
+    }
 }

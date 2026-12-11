@@ -67,12 +67,20 @@ class DomainRegistrarGateway
      */
     public function setNameservers(UserSetting $settings, string $domain, array $nameservers, Offer $offer): void
     {
-        $this->client($this->provider($offer))->setNameservers($settings, $domain, $nameservers);
+        $this->runOnOwningRegistrar(
+            $settings,
+            $offer,
+            fn (string $registrar) => $this->client($registrar)->setNameservers($settings, $domain, $nameservers),
+        );
     }
 
     public function parkNameservers(UserSetting $settings, string $domain, Offer $offer): void
     {
-        $this->client($this->provider($offer))->parkNameservers($settings, $domain);
+        $this->runOnOwningRegistrar(
+            $settings,
+            $offer,
+            fn (string $registrar) => $this->client($registrar)->parkNameservers($settings, $domain),
+        );
     }
 
     public function settingsForOffer(Offer $offer, ?UserSetting $fallback = null): ?UserSetting
@@ -110,6 +118,65 @@ class DomainRegistrarGateway
         $merged = $this->settingsForOffer($offer, $settings);
 
         return DomainRegistrar::settingsHaveKey($merged, $this->provider($offer));
+    }
+
+    /**
+     * Try the offer's pinned registrar first. If that account does not own the
+     * domain and the other registrar has a key, retry there and pin the offer.
+     *
+     * @param  callable(string): void  $action
+     */
+    private function runOnOwningRegistrar(UserSetting $settings, Offer $offer, callable $action): void
+    {
+        $primary = $this->provider($offer);
+        $order = [$primary];
+        $other = DomainRegistrar::other($primary);
+
+        if (DomainRegistrar::settingsHaveKey($settings, $other)) {
+            $order[] = $other;
+        }
+
+        $last = null;
+
+        foreach ($order as $index => $registrar) {
+            if (! DomainRegistrar::settingsHaveKey($settings, $registrar)) {
+                continue;
+            }
+
+            try {
+                $action($registrar);
+                $this->pinRegistrar($offer, $registrar);
+
+                return;
+            } catch (\Throwable $e) {
+                $last = $e;
+                $canFallback = $index < count($order) - 1
+                    && DomainRegistrar::isNotInAccountError($e->getMessage());
+
+                if (! $canFallback) {
+                    throw $e;
+                }
+            }
+        }
+
+        throw $last ?? new \RuntimeException('Немає ключа реєстратора для цього домену.');
+    }
+
+    private function pinRegistrar(Offer $offer, string $registrar): void
+    {
+        $registrar = DomainRegistrar::normalize($registrar);
+
+        if (DomainRegistrar::normalize($offer->registrar ?? null) === $registrar) {
+            return;
+        }
+
+        if (! $offer->exists) {
+            $offer->registrar = $registrar;
+
+            return;
+        }
+
+        $offer->forceFill(['registrar' => $registrar])->save();
     }
 
     private function client(string $registrar): DynadotClient|NameSiloClient

@@ -23,7 +23,11 @@ class DomainSearchController extends Controller
 
         try {
             $query = trim($request->string('query')->toString());
-            $results = $registrars->search($settings, $query, $registrar);
+            $results = array_map(static function (array $row) use ($registrar): array {
+                $row['registrar'] = $registrar;
+
+                return $row;
+            }, $registrars->search($settings, $query, $registrar));
 
             return response()->json([
                 'ok' => true,
