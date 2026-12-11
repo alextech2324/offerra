@@ -53,6 +53,26 @@ class PreferredEdgeSettingTest extends TestCase
                 ->where('preferredEdge', 'cloudflare'));
     }
 
+    public function test_create_wizard_follows_proxy_preference(): void
+    {
+        $user = User::factory()->create();
+        $user->settings()->create(['preferred_edge' => 'proxy']);
+        ProxyServer::query()->create([
+            'host' => '10.0.0.8',
+            'port' => 22,
+            'username' => 'root',
+            'password' => 'secret',
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($user)
+            ->get(route('offers.create'))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('Panel/Offers/Create')
+                ->where('preferredEdge', 'proxy'));
+    }
+
     public function test_settings_and_input_prefer_user_proxy_over_wizard_cloudflare(): void
     {
         $user = User::factory()->create();

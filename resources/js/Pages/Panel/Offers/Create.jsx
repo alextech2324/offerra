@@ -19,15 +19,21 @@ const INFRA_TASKS = [
     { key: 'infra_cloudflare_challenge', label: 'Cloudflare — челендж ботів', requiresZone: true },
 ];
 
-function defaultInfraOptions(enabled = false) {
+function normalizePreferredEdge(value) {
+    return value === 'cloudflare' ? 'cloudflare' : 'proxy';
+}
+
+function defaultInfraOptions(enabled = false, edge = 'proxy') {
+    const useProxy = normalizePreferredEdge(edge) === 'proxy';
+
     return {
-        infra_edge: 'cloudflare',
+        infra_edge: useProxy ? 'proxy' : 'cloudflare',
         infra_cloudflare_zone: enabled,
-        infra_cloudflare_dns: enabled,
+        infra_cloudflare_dns: enabled && !useProxy,
         infra_dynadot_ns: enabled,
-        infra_cloudflare_ssl: enabled,
-        infra_cloudflare_https: enabled,
-        infra_cloudflare_www_redirect: enabled,
+        infra_cloudflare_ssl: enabled && !useProxy,
+        infra_cloudflare_https: enabled && !useProxy,
+        infra_cloudflare_www_redirect: enabled && !useProxy,
         infra_cloudflare_challenge: false,
     };
 }
@@ -36,8 +42,8 @@ function anyInfraEnabled(data) {
     return INFRA_TASKS.some((task) => data[task.key]);
 }
 
-function lockWizardInfra(data, enableCloudflare = false) {
-    return { ...data, ...defaultInfraOptions(enableCloudflare || anyInfraEnabled(data)) };
+function lockWizardInfra(data, enableCloudflare = false, edge = 'proxy') {
+    return { ...data, ...defaultInfraOptions(enableCloudflare || anyInfraEnabled(data), edge) };
 }
 
 /** Псевдо-GEO для multilang: ім'я папки. У CRM країна = IP ліда. */
@@ -292,7 +298,7 @@ function assignTemplatesRoundRobin(domains, templates, usedTemplateIds, fallback
     }));
 }
 
-function buildDefaults(templates, fromSearch = false, enableCloudflare = false) {
+function buildDefaults(templates, fromSearch = false, enableCloudflare = false, edge = 'proxy') {
     const defaultTemplate = templates[0]?.id ?? 'default';
 
     return {
@@ -307,7 +313,7 @@ function buildDefaults(templates, fromSearch = false, enableCloudflare = false) 
         phone_countries: [],
         vitals_enabled: true,
         from_search_team: Boolean(fromSearch),
-        ...defaultInfraOptions(enableCloudflare),
+        ...defaultInfraOptions(enableCloudflare, edge),
     };
 }
 
@@ -316,6 +322,7 @@ export default function OffersCreate({
     hasDynadotApiKey = false,
     hasDynadotContactId = false,
     registrars = [],
+    preferredEdge = 'proxy',
     canProvisionInfrastructure = false,
     domainSearchTlds = [],
     affiliateTag = 'BRO',
@@ -334,13 +341,15 @@ export default function OffersCreate({
     const { errors, panel, auth } = usePage().props;
     const canDownloadOfferZip = Boolean(auth?.user?.can_download_offer_zip);
     const geoMinDeposits = panel?.geo_min_deposits || {};
+    const edge = normalizePreferredEdge(preferredEdge);
     const defaults = useMemo(
         () => buildDefaults(
             templates,
             initialFromSearch,
             canProvisionInfrastructure,
+            edge,
         ),
-        [templates, initialFromSearch, canProvisionInfrastructure],
+        [templates, initialFromSearch, canProvisionInfrastructure, edge],
     );
     const skipPersist = useRef(false);
     const freshHandled = useRef(false);
@@ -358,9 +367,10 @@ export default function OffersCreate({
             data: lockWizardInfra(
                 loaded.data,
                 canProvisionInfrastructure,
+                edge,
             ),
         };
-    }, [fresh, defaults, canProvisionInfrastructure]);
+    }, [fresh, defaults, canProvisionInfrastructure, edge]);
     const [step, setStep] = useState(initial.step);
     const [domainSearching, setDomainSearching] = useState(false);
     const [domainPurchasing, setDomainPurchasing] = useState(null);
@@ -1334,7 +1344,7 @@ export default function OffersCreate({
     const enableAllInfraOptions = () => {
         setData((prev) => ({
             ...prev,
-            ...defaultInfraOptions(true),
+            ...defaultInfraOptions(true, edge),
         }));
     };
 
@@ -1502,7 +1512,7 @@ export default function OffersCreate({
                 infra_cloudflare_https: data.infra_cloudflare_https,
                 infra_cloudflare_www_redirect: data.infra_cloudflare_www_redirect,
                 infra_cloudflare_challenge: Boolean(data.infra_cloudflare_challenge),
-                infra_edge: 'cloudflare',
+                infra_edge: edge,
                 items: bulkItems.map(({ domain, template, registrar }) => ({
                     domain,
                     template,
@@ -1530,7 +1540,7 @@ export default function OffersCreate({
                 template: bulkItems[0].template || data.template,
                 registrar: bulkItems[0].registrar || selectedRegistrar,
                 download_zip: downloadZip,
-                infra_edge: 'cloudflare',
+                infra_edge: edge,
             }, {
                 preserveScroll: true,
                 onSuccess,
@@ -1546,7 +1556,7 @@ export default function OffersCreate({
             ...data,
             registrar: selectedRegistrar,
             download_zip: downloadZip,
-            infra_edge: 'cloudflare',
+            infra_edge: edge,
         }, {
             preserveScroll: true,
             onSuccess,
@@ -2303,11 +2313,11 @@ export default function OffersCreate({
                             <p className="card-desc">
                                 Береться з{' '}
                                 <Link href={route('settings.index')}>налаштувань</Link>
-                                : Cloudflare.
+                                : {edge === 'proxy' ? 'проксі' : 'Cloudflare'}.
                             </p>
                             <div className="infra-tasks">
                                     <div className="infra-tasks__bar">
-                                        <span>Кроки Cloudflare</span>
+                                        <span>{edge === 'proxy' ? 'Кроки проксі' : 'Кроки Cloudflare'}</span>
                                         <div className="infra-tasks__actions">
                                             <button type="button" className="btn btn-ghost btn-sm" onClick={enableAllInfraOptions}>
                                                 Усе
@@ -2315,14 +2325,20 @@ export default function OffersCreate({
                                             <button
                                                 type="button"
                                                 className="btn btn-ghost btn-sm"
-                                                onClick={() => setData((prev) => ({ ...prev, ...defaultInfraOptions(false) }))}
+                                                onClick={() => setData((prev) => ({ ...prev, ...defaultInfraOptions(false, edge) }))}
                                             >
                                                 Нічого
                                             </button>
                                         </div>
                                     </div>
                                     <div className="infra-tasks__list">
-                                        {INFRA_TASKS.map((task) => (
+                                        {(edge === 'proxy'
+                                            ? INFRA_TASKS.filter((task) => (
+                                                task.key === 'infra_cloudflare_zone'
+                                                || task.key === 'infra_dynadot_ns'
+                                            ))
+                                            : INFRA_TASKS
+                                        ).map((task) => (
                                             <label key={task.key} className="infra-tasks__item" htmlFor={task.key}>
                                                 <input
                                                     id={task.key}
@@ -2336,9 +2352,10 @@ export default function OffersCreate({
                                     </div>
                             </div>
                             <p className="field-hint" style={{ marginTop: '0.65rem' }}>
-                                DNS може оновлюватись 15 хв – 48 год.
+                                {edge === 'proxy'
+                                    ? 'Пул сам обере бокс. Сіра зона Cloudflare + NS, сертифікат Let’s Encrypt на проксі.'
+                                    : 'DNS може оновлюватись 15 хв – 48 год. Челендж — чорна сторінка «перевірка безпеки» перед лендом; Googlebot CF пропускає.'}
                                 {domainPurchasedViaPanel ? ' Для щойно купленого домену краще увімкнути все.' : ''}
-                                {' '}Челендж — чорна сторінка «перевірка безпеки» перед лендом; Googlebot CF пропускає.
                             </p>
                         </div>
                     )}
