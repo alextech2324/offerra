@@ -34,10 +34,20 @@ class DynadotClientTest extends TestCase
         );
         $this->assertNotContains('online', $tlds);
         $this->assertNotContains('pestotracer.online', $domains);
+        $this->assertNotContains('pro', $tlds);
+        $this->assertNotContains('pestotracer.pro', $domains);
         $this->assertNotContains('tech', $tlds);
         $this->assertNotContains('pestotracer.tech', $domains);
         $this->assertNotContains('info', $tlds);
         $this->assertNotContains('pestotracer.info', $domains);
+        $this->assertContains('vip', $tlds);
+        $this->assertContains('club', $tlds);
+        $this->assertContains('cloud', $tlds);
+        $this->assertContains('win', $tlds);
+        $this->assertContains('pestotracer.vip', $domains);
+        $this->assertContains('pestotracer.club', $domains);
+        $this->assertContains('pestotracer.cloud', $domains);
+        $this->assertContains('pestotracer.win', $domains);
     }
 
     public function test_sort_search_results_by_price_desc(): void

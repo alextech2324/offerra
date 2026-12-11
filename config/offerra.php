@@ -13,7 +13,8 @@ return [
     // TLD для швидкого пошуку (без зони в полі). Іншу зону — вкажіть повний домен, напр. brand.io
     // Результати сортуються за ціною (від найвищої до найнижчої) у DynadotClient.
     'domain_search_tlds' => [
-        'net', 'com', 'org', 'live', 'biz', 'pro',
+        'net', 'com', 'org', 'live', 'biz',
+        'vip', 'club', 'cloud', 'win',
     ],
 
     'templates_path' => base_path(env('TEMPLATES_PATH', 'templates')),
