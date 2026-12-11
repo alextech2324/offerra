@@ -15,6 +15,7 @@ return [
     'domain_search_tlds' => [
         'net', 'com', 'org', 'live', 'biz',
         'vip', 'club', 'cloud', 'win', 'xyz',
+        'me', 'cc', 'co', 'blog',
     ],
 
     'templates_path' => base_path(env('TEMPLATES_PATH', 'templates')),
