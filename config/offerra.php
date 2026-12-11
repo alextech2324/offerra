@@ -14,7 +14,7 @@ return [
     // Результати сортуються за ціною (від найвищої до найнижчої) у DynadotClient.
     'domain_search_tlds' => [
         'net', 'com', 'org', 'live', 'biz',
-        'vip', 'club', 'cloud', 'win',
+        'vip', 'club', 'cloud', 'win', 'xyz',
     ],
 
     'templates_path' => base_path(env('TEMPLATES_PATH', 'templates')),

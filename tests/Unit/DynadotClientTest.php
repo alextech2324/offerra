@@ -44,10 +44,12 @@ class DynadotClientTest extends TestCase
         $this->assertContains('club', $tlds);
         $this->assertContains('cloud', $tlds);
         $this->assertContains('win', $tlds);
+        $this->assertContains('xyz', $tlds);
         $this->assertContains('pestotracer.vip', $domains);
         $this->assertContains('pestotracer.club', $domains);
         $this->assertContains('pestotracer.cloud', $domains);
         $this->assertContains('pestotracer.win', $domains);
+        $this->assertContains('pestotracer.xyz', $domains);
     }
 
     public function test_sort_search_results_by_price_desc(): void
