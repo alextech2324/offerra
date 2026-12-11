@@ -7,6 +7,7 @@ use App\Models\Offer;
 use App\Models\ProxyServer;
 use App\Models\UserSetting;
 use App\Support\CloudflareZoneCutover;
+use App\Support\DomainRegistrar;
 use App\Support\OriginSsh;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Cache;
@@ -20,6 +21,7 @@ class EdgeProxyService
         private readonly OriginHostService $origin,
         private readonly OriginSsh $ssh,
         private readonly DynadotClient $dynadot,
+        private readonly DomainRegistrarGateway $registrars,
     ) {}
 
     /**
@@ -38,7 +40,7 @@ class EdgeProxyService
         $originIp = $this->origin->originIpForOffer($offer, $settings);
         $cf = $this->cloudflareSettingsFor($offer, $settings);
         $token = CloudflareClient::normalizeApiToken((string) $cf->cloudflare_api_token);
-        $dyn = $this->dynadotSettingsFor($offer, $settings);
+        $dyn = $this->registrarSettingsFor($offer, $settings);
 
         $meta = is_array($offer->infra_meta) ? $offer->infra_meta : [];
         $meta = Offer::rememberCloudflareTried(
@@ -107,7 +109,7 @@ class EdgeProxyService
 
             if ($nameservers !== []) {
                 try {
-                    $this->dynadot->setNameservers($dyn, $domain, $nameservers);
+                    $this->registrars->setNameservers($dyn, $domain, $nameservers, $offer);
                     $meta['dynadot_ns'] = 'done';
                     unset($meta['dynadot_ns_error']);
                 } catch (\Throwable $e) {
@@ -116,6 +118,11 @@ class EdgeProxyService
                 }
             }
         } else {
+            if (DomainRegistrar::normalize($offer->registrar ?? null) === DomainRegistrar::NAMESILO) {
+                throw new RuntimeException(
+                    'NameSilo: потрібна зона Cloudflare. Hosted DNS цього реєстратора панель не ставить.',
+                );
+            }
             $this->publishViaDynadotDns($dyn, $domain, $proxy->host, $meta);
         }
 
@@ -664,19 +671,9 @@ class EdgeProxyService
         return $cf;
     }
 
-    private function dynadotSettingsFor(Offer $offer, UserSetting $settings): UserSetting
+    private function registrarSettingsFor(Offer $offer, UserSetting $settings): UserSetting
     {
-        if (! filled($offer->dynadot_api_key)) {
-            return $settings;
-        }
-
-        $merged = $settings->replicate();
-        $merged->dynadot_api_key = $offer->dynadot_api_key;
-        if (filled($offer->dynadot_contact_id)) {
-            $merged->dynadot_contact_id = $offer->dynadot_contact_id;
-        }
-
-        return $merged;
+        return $this->registrars->settingsForOffer($offer, $settings) ?? $settings;
     }
 
     private function normalizedDomain(Offer $offer): string

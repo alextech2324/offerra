@@ -499,6 +499,7 @@ class OfferController extends Controller
             'settingsReady' => $ready,
             'hasDynadotApiKey' => filled($settings?->dynadot_api_key),
             'hasDynadotContactId' => filled($settings?->dynadot_contact_id),
+            'registrars' => $settings?->registrarOptionsForPanel() ?? [],
             'domainSearchTlds' => config('offerra.domain_search_tlds', []),
             'affiliateTag' => $settings?->affiliate_tag ?? 'BRO',
             'geoPresets' => config('offerra.geo_presets'),
@@ -582,6 +583,7 @@ class OfferController extends Controller
                 'infra_cloudflare_www_redirect' => $request->boolean('infra_cloudflare_www_redirect'),
                 'infra_cloudflare_challenge' => $request->boolean('infra_cloudflare_challenge'),
                 'infra_edge' => $request->string('infra_edge')->toString() ?: 'cloudflare',
+                'registrar' => $request->string('registrar')->toString(),
             ]);
         } catch (\Throwable $e) {
             return redirect()
@@ -649,6 +651,7 @@ class OfferController extends Controller
                     ...$shared,
                     'domain' => $domain,
                     'template' => $template,
+                    'registrar' => (string) ($item['registrar'] ?? ''),
                 ]);
 
                 if ($result['offer']->provision_infrastructure) {

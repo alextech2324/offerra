@@ -36,6 +36,7 @@ class StoreBulkOffersRequest extends FormRequest
                 return [
                     'domain' => DomainName::normalize((string) ($item['domain'] ?? '')),
                     'template' => trim((string) ($item['template'] ?? '')),
+                    'registrar' => strtolower(trim((string) ($item['registrar'] ?? ''))),
                 ];
             })
             ->filter(static fn (array $item) => $item['domain'] !== '' && $item['template'] !== '')
@@ -81,6 +82,7 @@ class StoreBulkOffersRequest extends FormRequest
             'items' => ['required', 'array', 'min:1', 'max:10'],
             'items.*.domain' => ['required', 'string', 'max:120', 'regex:/^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}$/i', 'distinct'],
             'items.*.template' => ['required', 'string', Rule::in($catalog->enabledIds())],
+            'items.*.registrar' => ['nullable', 'string', 'in:dynadot,namesilo'],
         ];
     }
 

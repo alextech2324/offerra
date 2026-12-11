@@ -17,6 +17,7 @@ class SettingsSecretsHiddenTest extends TestCase
             'crm_api_key' => 'super-secret-crm-key',
             'tg_bot_token' => '123456:secret-bot-token',
             'dynadot_api_key' => 'dynadot-secret',
+            'namesilo_api_key' => 'namesilo-secret-key',
             'cloudflare_api_token' => 'cf-secret-token',
         ]);
 
@@ -26,11 +27,13 @@ class SettingsSecretsHiddenTest extends TestCase
             ->assertDontSee('super-secret-crm-key', false)
             ->assertDontSee('secret-bot-token', false)
             ->assertDontSee('dynadot-secret', false)
+            ->assertDontSee('namesilo-secret-key', false)
             ->assertDontSee('cf-secret-token', false)
             ->assertInertia(fn ($page) => $page
                 ->component('Panel/Settings/Index')
                 ->where('settings.has_crm_api_key', true)
                 ->where('settings.has_tg_bot_token', true)
+                ->where('settings.has_namesilo_api_key', true)
                 ->etc());
     }
 

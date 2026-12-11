@@ -3,29 +3,32 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\SearchDomainsRequest;
-use App\Services\DynadotClient;
+use App\Services\DomainRegistrarGateway;
+use App\Support\DomainRegistrar;
 use Illuminate\Http\JsonResponse;
 
 class DomainSearchController extends Controller
 {
-    public function store(SearchDomainsRequest $request, DynadotClient $dynadot): JsonResponse
+    public function store(SearchDomainsRequest $request, DomainRegistrarGateway $registrars): JsonResponse
     {
         $settings = $request->user()->settings;
+        $registrar = DomainRegistrar::normalize($request->string('registrar')->toString());
 
-        if (! $settings || ! filled($settings->dynadot_api_key)) {
+        if (! DomainRegistrar::settingsHaveKey($settings, $registrar)) {
             return response()->json([
                 'ok' => false,
-                'message' => 'Збережіть Dynadot API key у налаштуваннях.',
+                'message' => DomainRegistrar::missingKeyMessage($registrar),
             ], 422);
         }
 
         try {
             $query = trim($request->string('query')->toString());
-            $results = $dynadot->search($settings, $query);
+            $results = $registrars->search($settings, $query, $registrar);
 
             return response()->json([
                 'ok' => true,
                 'query' => $query,
+                'registrar' => $registrar,
                 'results' => $results,
             ]);
         } catch (\Throwable $e) {

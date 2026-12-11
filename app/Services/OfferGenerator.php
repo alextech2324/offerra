@@ -118,7 +118,7 @@ class OfferGenerator
 
             $infraOptions = InfrastructureOptions::fromSettingsAndInput($settings, $input);
             $provisionInfrastructure = InfrastructureOptions::anyEnabled($infraOptions);
-            $providerSnapshot = $settings->providerSnapshotForOffer();
+            $providerSnapshot = $settings->providerSnapshotForOffer($input['registrar'] ?? null);
 
             $infraMeta = $provisionInfrastructure
                 ? ['options' => $infraOptions]

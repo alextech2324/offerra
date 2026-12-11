@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Services\OfferGoogleIndexInspector;
 use App\Services\TemplateCatalog;
+use App\Support\DomainRegistrar;
 use App\Support\InfrastructureOptions;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -38,6 +39,9 @@ class Offer extends Model
         'dynadot_api_key',
         'dynadot_contact_id',
         'dynadot_sandbox',
+        'registrar',
+        'namesilo_api_key',
+        'namesilo_account_name',
         'remote_path',
         'deployed_at',
         'deploy_error',
@@ -93,6 +97,7 @@ class Offer extends Model
             'dynadot_sandbox' => 'boolean',
             'cloudflare_api_token' => 'encrypted',
             'dynadot_api_key' => 'encrypted',
+            'namesilo_api_key' => 'encrypted',
             'infra_meta' => 'array',
             'teardown_meta' => 'array',
         ];
@@ -633,6 +638,18 @@ class Offer extends Model
 
     private function panelRegistrarAccountName(): ?string
     {
+        $registrar = DomainRegistrar::normalize($this->registrar ?? null);
+
+        if ($registrar === DomainRegistrar::NAMESILO) {
+            $name = trim((string) ($this->namesilo_account_name ?? ''));
+            if ($name === '') {
+                $this->loadMissing('user.settings');
+                $name = trim((string) ($this->user?->settings?->namesilo_account_name ?? ''));
+            }
+
+            return $name !== '' ? 'NameSilo ('.$name.')' : 'NameSilo';
+        }
+
         $name = trim((string) ($this->dynadot_account_name ?? ''));
         if ($name === '') {
             $this->loadMissing('user.settings');

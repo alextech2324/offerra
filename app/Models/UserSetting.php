@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Services\CloudflareClient;
 use App\Support\DeployDriver;
+use App\Support\DomainRegistrar;
 use App\Support\InfrastructureOptions;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -37,6 +38,8 @@ class UserSetting extends Model
         'dynadot_sandbox',
         'dynadot_default_years',
         'dynadot_account_name',
+        'namesilo_api_key',
+        'namesilo_account_name',
         'cloudflare_api_token',
         'cloudflare_account_id',
         'cloudflare_default_proxied',
@@ -59,6 +62,7 @@ class UserSetting extends Model
             'deploy_password' => 'encrypted',
             'dynadot_api_key' => 'encrypted',
             'dynadot_api_secret' => 'encrypted',
+            'namesilo_api_key' => 'encrypted',
             'cloudflare_api_token' => 'encrypted',
             'cloudflare_backup_api_token' => 'encrypted',
             'google_oauth_refresh_token' => 'encrypted',
@@ -196,6 +200,8 @@ class UserSetting extends Model
             'has_dynadot_contact_id' => filled($this->dynadot_contact_id),
             'dynadot_contact_id' => $this->dynadot_contact_id ?? '',
             'dynadot_account_name' => $this->dynadot_account_name ?? '',
+            'has_namesilo_api_key' => filled($this->namesilo_api_key),
+            'namesilo_account_name' => $this->namesilo_account_name ?? '',
             'has_cloudflare_api_token' => filled($this->cloudflare_api_token),
             'cloudflare_account_id' => $this->cloudflare_account_id ?? '',
             'cloudflare_default_proxied' => (bool) ($this->cloudflare_default_proxied ?? true),
@@ -222,31 +228,71 @@ class UserSetting extends Model
      * @return array{
      *     cloudflare_account_name: ?string,
      *     dynadot_account_name: ?string,
+     *     namesilo_account_name: ?string,
+     *     registrar: string,
      *     cloudflare_api_token: ?string,
      *     cloudflare_account_id: ?string,
      *     dynadot_api_key: ?string,
      *     dynadot_contact_id: ?string,
-     *     dynadot_sandbox: ?bool
+     *     dynadot_sandbox: ?bool,
+     *     namesilo_api_key: ?string
      * }
      */
-    public function providerSnapshotForOffer(): array
+    public function providerSnapshotForOffer(?string $registrar = null): array
     {
         $cfName = trim((string) ($this->cloudflare_account_name ?? ''));
         $dynName = trim((string) ($this->dynadot_account_name ?? ''));
+        $nsName = trim((string) ($this->namesilo_account_name ?? ''));
         $cfToken = CloudflareClient::normalizeApiToken($this->cloudflare_api_token);
         $cfAccountId = trim((string) ($this->cloudflare_account_id ?? ''));
         $dynKey = trim((string) ($this->dynadot_api_key ?? ''));
         $dynContact = trim((string) ($this->dynadot_contact_id ?? ''));
+        $nsKey = trim((string) ($this->namesilo_api_key ?? ''));
 
         return [
             'cloudflare_account_name' => $cfName !== '' ? $cfName : null,
             'dynadot_account_name' => $dynName !== '' ? $dynName : null,
+            'namesilo_account_name' => $nsName !== '' ? $nsName : null,
+            'registrar' => DomainRegistrar::normalize($registrar),
             'cloudflare_api_token' => $cfToken !== '' ? $cfToken : null,
             'cloudflare_account_id' => $cfAccountId !== '' ? $cfAccountId : null,
             'dynadot_api_key' => $dynKey !== '' ? $dynKey : null,
             'dynadot_contact_id' => $dynContact !== '' ? $dynContact : null,
             'dynadot_sandbox' => false,
+            'namesilo_api_key' => $nsKey !== '' ? $nsKey : null,
         ];
+    }
+
+    /**
+     * @return list<array{id: string, label: string, can_search: bool, can_buy: bool, needs_contact: bool}>
+     */
+    public function registrarOptionsForPanel(): array
+    {
+        $out = [];
+
+        if (filled($this->dynadot_api_key)) {
+            $name = trim((string) ($this->dynadot_account_name ?? ''));
+            $out[] = [
+                'id' => DomainRegistrar::DYNADOT,
+                'label' => $name !== '' ? 'Dynadot ('.$name.')' : 'Dynadot',
+                'can_search' => true,
+                'can_buy' => filled($this->dynadot_contact_id),
+                'needs_contact' => true,
+            ];
+        }
+
+        if (filled($this->namesilo_api_key)) {
+            $name = trim((string) ($this->namesilo_account_name ?? ''));
+            $out[] = [
+                'id' => DomainRegistrar::NAMESILO,
+                'label' => $name !== '' ? 'NameSilo ('.$name.')' : 'NameSilo',
+                'can_search' => true,
+                'can_buy' => true,
+                'needs_contact' => false,
+            ];
+        }
+
+        return $out;
     }
 
     /**

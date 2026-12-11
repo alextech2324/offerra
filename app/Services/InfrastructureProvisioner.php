@@ -20,6 +20,7 @@ class InfrastructureProvisioner
     public function __construct(
         private readonly CloudflareClient $cloudflare,
         private readonly DynadotClient $dynadot,
+        private readonly DomainRegistrarGateway $registrars,
         private readonly OriginHostService $origin,
         private readonly OriginPool $pool,
         private readonly PublicDnsLookup $publicDns,
@@ -37,7 +38,7 @@ class InfrastructureProvisioner
 
         return filled($settings->cloudflare_api_token)
             && filled($settings->cloudflare_account_id)
-            && filled($settings->dynadot_api_key)
+            && (filled($settings->dynadot_api_key) || filled($settings->namesilo_api_key))
             && app(OriginPool::class)->hasCapacity();
     }
 
@@ -519,9 +520,9 @@ class InfrastructureProvisioner
                 }
             }
 
-            if ($needsNs) {
+            if ($needsNs && $offer !== null) {
                 try {
-                    $this->dynadot->setNameservers($settings, $domain, $nameservers);
+                    $this->registrars->setNameservers($settings, $domain, $nameservers, $offer);
                     $meta['dynadot_ns'] = 'done';
                     unset($meta['dynadot_ns_error']);
                 } catch (\Throwable $e) {
@@ -1247,8 +1248,8 @@ class InfrastructureProvisioner
         $targetSlot = $resolved['slot'];
         $poolId = $resolved['pool_id'];
 
-        if (! filled($userSettings->dynadot_api_key)) {
-            throw new \RuntimeException('Потрібен Dynadot API key, щоб змінити NS.');
+        if (! $this->registrars->hasKeyForOffer($offer, $userSettings)) {
+            throw new \RuntimeException('Потрібен API key реєстратора, щоб змінити NS.');
         }
 
         $userSettings = $this->withPoolOrigin($userSettings, $offer);
@@ -1367,12 +1368,12 @@ class InfrastructureProvisioner
 
             try {
                 $dynadotSettings = $this->providerSettings($offer) ?? $userSettings;
-                $this->dynadot->setNameservers($dynadotSettings, $domain, $nameservers);
+                $this->registrars->setNameservers($dynadotSettings, $domain, $nameservers, $offer);
                 $meta['dynadot_ns'] = 'done';
                 unset($meta['dynadot_ns_error']);
             } catch (\Throwable $e) {
-                // Keep CF migration successful even if Dynadot cannot update NS yet
-                // (domain in another registrar account, NS not ready, API busy, etc.).
+                // Keep CF migration successful even if the registrar cannot update NS yet
+                // (domain in another account, NS not ready, API busy, etc.).
                 $meta['dynadot_ns'] = 'pending';
                 $meta['dynadot_ns_error'] = $e->getMessage();
             }
@@ -1621,7 +1622,7 @@ class InfrastructureProvisioner
             return null;
         }
 
-        if (filled($offer->cloudflare_api_token) || filled($offer->dynadot_api_key)) {
+        if (filled($offer->cloudflare_api_token) || filled($offer->dynadot_api_key) || filled($offer->namesilo_api_key)) {
             $merged = $settings->replicate();
 
             if (filled($offer->cloudflare_api_token)) {
@@ -1638,6 +1639,10 @@ class InfrastructureProvisioner
                 if (filled($offer->dynadot_contact_id)) {
                     $merged->dynadot_contact_id = $offer->dynadot_contact_id;
                 }
+            }
+
+            if (filled($offer->namesilo_api_key)) {
+                $merged->namesilo_api_key = $offer->namesilo_api_key;
             }
 
             $settings = $merged;

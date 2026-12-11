@@ -246,7 +246,11 @@ function unionLanguages(templates) {
     return [...seen.values()];
 }
 
-function makePackItem(domain, searchItem = null, { owned = false } = {}) {
+function registrarLabel(id) {
+    return id === 'namesilo' ? 'NameSilo' : 'Dynadot';
+}
+
+function makePackItem(domain, searchItem = null, { owned = false, registrar = 'dynadot' } = {}) {
     const price = searchItem?.price ?? null;
     const amount = parseDomainPriceAmount(price);
     const currency = parseDomainPriceCurrency(price);
@@ -257,6 +261,7 @@ function makePackItem(domain, searchItem = null, { owned = false } = {}) {
         price,
         amount,
         currency,
+        registrar: searchItem?.registrar || registrar,
         purchaseStatus: owned ? 'owned' : 'pending',
         purchaseError: null,
     };
@@ -310,6 +315,7 @@ export default function OffersCreate({
     settingsReady,
     hasDynadotApiKey = false,
     hasDynadotContactId = false,
+    registrars = [],
     canProvisionInfrastructure = false,
     domainSearchTlds = [],
     affiliateTag = 'BRO',
@@ -364,6 +370,11 @@ export default function OffersCreate({
     const [domainSearchResultsVisible, setDomainSearchResultsVisible] = useState(false);
     const [dynadotBalance, setDynadotBalance] = useState(null);
     const [dynadotBalanceLoading, setDynadotBalanceLoading] = useState(false);
+    const [selectedRegistrar, setSelectedRegistrar] = useState(
+        () => registrars.find((item) => item.can_search)?.id ?? 'dynadot',
+    );
+    const selectedRegistrarMeta = registrars.find((item) => item.id === selectedRegistrar) ?? null;
+    const canSearchRegistrar = Boolean(selectedRegistrarMeta?.can_search);
     const [domainPurchasedViaPanel, setDomainPurchasedViaPanel] = useState(initial.domainPurchasedViaPanel);
     const [bulkItems, setBulkItems] = useState(initial.bulkItems);
     const [bulkSubmitting, setBulkSubmitting] = useState(false);
@@ -981,7 +992,10 @@ export default function OffersCreate({
         setDomainSearchResultsVisible(false);
 
         try {
-            const { data: result } = await axios.post(route('domains.search'), { query });
+            const { data: result } = await axios.post(route('domains.search'), {
+                query,
+                registrar: selectedRegistrar,
+            });
             if (!result.ok) {
                 setDomainSearchError(result.message ?? 'Помилка пошуку');
                 return;
@@ -1012,7 +1026,10 @@ export default function OffersCreate({
 
         rememberPackScroll();
         setDomainSearchError('');
-        setBulkItems((prev) => [...prev, makePackItem(domain, searchItem, { owned })]);
+        setBulkItems((prev) => [...prev, makePackItem(domain, searchItem, {
+            owned,
+            registrar: selectedRegistrar,
+        })]);
     };
 
     const addAllAvailableToPack = () => {
@@ -1039,7 +1056,7 @@ export default function OffersCreate({
             if (toAdd.length >= room) {
                 break;
             }
-            toAdd.push(makePackItem(item.domain, item));
+            toAdd.push(makePackItem(item.domain, item, { registrar: selectedRegistrar }));
         }
 
         if (toAdd.length === 0) {
@@ -1145,15 +1162,17 @@ export default function OffersCreate({
         });
     };
 
-    const loadDynadotBalance = async () => {
-        if (!hasDynadotApiKey) {
+    const loadDynadotBalance = async (registrarId = selectedRegistrar) => {
+        if (!registrars.some((item) => item.id === registrarId && item.can_search)) {
             return;
         }
 
         setDynadotBalanceLoading(true);
 
         try {
-            const { data: result } = await axios.get(route('domains.balance'));
+            const { data: result } = await axios.get(route('domains.balance'), {
+                params: { registrar: registrarId },
+            });
             if (result.ok) {
                 setDynadotBalance(result.balance ?? null);
             }
@@ -1165,14 +1184,15 @@ export default function OffersCreate({
     };
 
     const purchasePackDomains = async () => {
-        if (!hasDynadotContactId) {
-            setDomainSearchError('Вкажіть Dynadot Contact ID у налаштуваннях перед покупкою.');
-            return;
-        }
-
         const items = bulkItems.filter((item) => (
             item.purchaseStatus === 'pending' || item.purchaseStatus === 'error'
         ));
+
+        const needsDynadotContact = items.some((item) => (item.registrar || 'dynadot') === 'dynadot');
+        if (needsDynadotContact && !hasDynadotContactId) {
+            setDomainSearchError('Вкажіть Dynadot Contact ID у налаштуваннях перед покупкою.');
+            return;
+        }
 
         if (items.length === 0) {
             setDomainSearchError('У пакеті немає доменів для купівлі.');
@@ -1183,8 +1203,9 @@ export default function OffersCreate({
             ? ` Приблизно ${packTotal.incomplete ? '≈ ' : ''}${packTotal.amount.toFixed(2)}${packTotal.currency ? ` ${packTotal.currency}` : ''}.`
             : '';
 
+        const registrarNames = [...new Set(items.map((item) => registrarLabel(item.registrar || selectedRegistrar)))];
         if (!window.confirm(
-            `Купити ${items.length} домен(и) на 1 рік без автопродовження?${totalHint}\n${items.map((item) => `• ${item.domain}`).join('\n')}\nСписання з балансу Dynadot.`,
+            `Купити ${items.length} домен(и) на 1 рік без автопродовження?${totalHint}\n${items.map((item) => `• ${item.domain} (${registrarLabel(item.registrar || selectedRegistrar)})`).join('\n')}\nСписання з балансу ${registrarNames.join(' / ')}.`,
         )) {
             return;
         }
@@ -1207,7 +1228,10 @@ export default function OffersCreate({
                 )));
 
                 try {
-                    const { data: result } = await axios.post(route('domains.purchase'), { domain: item.domain });
+                    const { data: result } = await axios.post(route('domains.purchase'), {
+                        domain: item.domain,
+                        registrar: item.registrar || selectedRegistrar,
+                    });
 
                     if (!result.ok) {
                         const message = result.message ?? 'Не вдалося купити домен';
@@ -1321,10 +1345,10 @@ export default function OffersCreate({
     }, [canProvisionInfrastructure, domainPurchasedViaPanel]);
 
     useEffect(() => {
-        if (hasDynadotApiKey && step === 0) {
-            loadDynadotBalance();
+        if (canSearchRegistrar && step === 0) {
+            loadDynadotBalance(selectedRegistrar);
         }
-    }, [hasDynadotApiKey, step]);
+    }, [canSearchRegistrar, selectedRegistrar, step]);
 
     useEffect(() => {
         if (data.brand.trim()) {
@@ -1479,7 +1503,11 @@ export default function OffersCreate({
                 infra_cloudflare_www_redirect: data.infra_cloudflare_www_redirect,
                 infra_cloudflare_challenge: Boolean(data.infra_cloudflare_challenge),
                 infra_edge: 'cloudflare',
-                items: bulkItems.map(({ domain, template }) => ({ domain, template })),
+                items: bulkItems.map(({ domain, template, registrar }) => ({
+                    domain,
+                    template,
+                    registrar: registrar || selectedRegistrar,
+                })),
             }, {
                 preserveScroll: true,
                 onSuccess,
@@ -1500,6 +1528,7 @@ export default function OffersCreate({
                 ...data,
                 domain: bulkItems[0].domain,
                 template: bulkItems[0].template || data.template,
+                registrar: bulkItems[0].registrar || selectedRegistrar,
                 download_zip: downloadZip,
                 infra_edge: 'cloudflare',
             }, {
@@ -1515,6 +1544,7 @@ export default function OffersCreate({
 
         router.post(route('offers.store'), {
             ...data,
+            registrar: selectedRegistrar,
             download_zip: downloadZip,
             infra_edge: 'cloudflare',
         }, {
@@ -1666,7 +1696,14 @@ export default function OffersCreate({
                                     {bulkItems.map((item) => (
                                         <li key={item.domain} className="offer-bulk-pack__row">
                                             <div className="offer-bulk-pack__info">
-                                                <span className="offer-bulk-pack__domain">{item.domain}</span>
+                                                <span className="offer-bulk-pack__domain">
+                                                    {item.domain}
+                                                    {item.registrar ? (
+                                                        <span className="field-hint" style={{ margin: '0 0 0 0.4rem', display: 'inline' }}>
+                                                            {registrarLabel(item.registrar)}
+                                                        </span>
+                                                    ) : null}
+                                                </span>
                                                 {item.amount != null && item.purchaseStatus !== 'owned' && item.purchaseStatus !== 'purchased' && (
                                                     <span className="offer-bulk-pack__price">
                                                         {item.amount.toFixed(2)}
@@ -1723,9 +1760,19 @@ export default function OffersCreate({
                                             type="button"
                                             className="btn btn-primary"
                                             disabled={
-                                                !hasDynadotContactId
-                                                || domainBulkPurchasing
+                                                domainBulkPurchasing
                                                 || domainPurchasing !== null
+                                                || bulkItems.some((item) => (
+                                                    (item.purchaseStatus === 'pending' || item.purchaseStatus === 'error')
+                                                    && (item.registrar || selectedRegistrar) === 'dynadot'
+                                                    && !hasDynadotContactId
+                                                ))
+                                                || bulkItems.some((item) => (
+                                                    (item.purchaseStatus === 'pending' || item.purchaseStatus === 'error')
+                                                    && !registrars.some((row) => (
+                                                        row.id === (item.registrar || selectedRegistrar) && row.can_buy
+                                                    ))
+                                                ))
                                             }
                                             onClick={purchasePackDomains}
                                         >
@@ -1744,6 +1791,28 @@ export default function OffersCreate({
                         )}
                         <div className="field">
                             <label htmlFor="domain">Домен</label>
+                            {registrars.length > 0 && (
+                                <div className="field" style={{ marginBottom: '0.6rem' }}>
+                                    <label htmlFor="domain-registrar">Реєстратор</label>
+                                    <select
+                                        id="domain-registrar"
+                                        value={selectedRegistrar}
+                                        onChange={(e) => {
+                                            const next = e.target.value;
+                                            setSelectedRegistrar(next);
+                                            setDomainSearchResults(null);
+                                            setDomainSearchResultsVisible(false);
+                                            setDynadotBalance(null);
+                                        }}
+                                    >
+                                        {registrars.map((item) => (
+                                            <option key={item.id} value={item.id}>
+                                                {item.label}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                            )}
                             <div className="domain-search-row">
                                 <input
                                     id="domain"
@@ -1765,44 +1834,44 @@ export default function OffersCreate({
                                 <button
                                     type="button"
                                     className="btn btn-ghost"
-                                    disabled={domainSearching || !hasDynadotApiKey}
+                                    disabled={domainSearching || !canSearchRegistrar}
                                     onClick={searchDomains}
                                 >
                                     {domainSearching ? 'Пошук…' : 'Шукати'}
                                 </button>
                             </div>
-                            {hasDynadotApiKey && (
+                            {canSearchRegistrar && (
                                 <div className="domain-balance-row">
                                     <span className={`domain-balance${dynadotBalance?.low_balance ? ' is-low' : ''}`}>
                                         {dynadotBalanceLoading
-                                            ? 'Баланс Dynadot…'
+                                            ? `Баланс ${registrarLabel(selectedRegistrar)}…`
                                             : dynadotBalance?.balances?.length
-                                                ? `Баланс Dynadot: ${dynadotBalance.balances.map((item) => `${item.amount} ${item.currency}`).join(', ')}`
-                                                : 'Баланс Dynadot: —'}
+                                                ? `Баланс ${registrarLabel(selectedRegistrar)}: ${dynadotBalance.balances.map((item) => `${item.amount} ${item.currency}`).join(', ')}`
+                                                : `Баланс ${registrarLabel(selectedRegistrar)}: —`}
                                     </span>
                                     <button
                                         type="button"
                                         className="btn btn-ghost btn-sm"
                                         disabled={dynadotBalanceLoading}
-                                        onClick={loadDynadotBalance}
+                                        onClick={() => loadDynadotBalance(selectedRegistrar)}
                                     >
                                         Оновити
                                     </button>
                                 </div>
                             )}
-                            {hasDynadotApiKey && !hasDynadotContactId && (
+                            {selectedRegistrar === 'dynadot' && hasDynadotApiKey && !hasDynadotContactId && (
                                 <p className="field-hint field-hint--warn">
                                     Для покупки вкажіть Contact ID у{' '}
                                     <Link href={route('settings.index')}>налаштуваннях</Link> (Dynadot → Tools → Contacts).
                                 </p>
                             )}
-                            {!hasDynadotApiKey && (
+                            {!canSearchRegistrar && (
                                 <p className="field-hint" style={{ color: '#f59e0b' }}>
-                                    Збережіть Dynadot API key у{' '}
+                                    Збережіть API key реєстратора у{' '}
                                     <Link href={route('settings.index')}>налаштуваннях</Link>.
                                 </p>
                             )}
-                            {hasDynadotApiKey && domainSearchTlds.length > 0 && (
+                            {canSearchRegistrar && domainSearchTlds.length > 0 && (
                                 <p className="field-hint">
                                     {domainSearchHasZone
                                         ? `Пошук конкретного домену: ${domainSearchQuery}`

@@ -3,28 +3,31 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
-use App\Services\DynadotClient;
+use App\Services\DomainRegistrarGateway;
+use App\Support\DomainRegistrar;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class DomainBalanceController extends Controller
 {
-    public function show(Request $request, DynadotClient $dynadot): JsonResponse
+    public function show(Request $request, DomainRegistrarGateway $registrars): JsonResponse
     {
         $settings = $this->resolveSettings($request);
+        $registrar = DomainRegistrar::normalize($request->string('registrar')->toString());
 
-        if (! $settings || ! filled($settings->dynadot_api_key)) {
+        if (! DomainRegistrar::settingsHaveKey($settings, $registrar)) {
             return response()->json([
                 'ok' => false,
-                'message' => 'Збережіть Dynadot API key у налаштуваннях.',
+                'message' => DomainRegistrar::missingKeyMessage($registrar),
             ], 422);
         }
 
         try {
-            $balance = $dynadot->getAccountBalance($settings);
+            $balance = $registrars->getAccountBalance($settings, $registrar);
 
             return response()->json([
                 'ok' => true,
+                'registrar' => $registrar,
                 'balance' => $balance,
             ]);
         } catch (\Throwable $e) {

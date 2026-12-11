@@ -67,6 +67,7 @@ class SettingsController extends Controller
             'dynadot_sandbox' => false,
             'dynadot_default_years' => 1,
             'dynadot_account_name' => trim((string) ($data['dynadot_account_name'] ?? '')) ?: null,
+            'namesilo_account_name' => trim((string) ($data['namesilo_account_name'] ?? '')) ?: null,
             'cloudflare_account_id' => $data['cloudflare_account_id'] ?? $settings->cloudflare_account_id,
             'cloudflare_default_proxied' => $request->boolean('cloudflare_default_proxied'),
             'cloudflare_account_name' => trim((string) ($data['cloudflare_account_name'] ?? '')) ?: null,
@@ -81,6 +82,7 @@ class SettingsController extends Controller
         $this->assignSecret($settings, 'tg_bot_token', $data['tg_bot_token'] ?? null);
         $this->assignSecret($settings, 'dynadot_api_key', $data['dynadot_api_key'] ?? null);
         $this->assignSecret($settings, 'dynadot_api_secret', $data['dynadot_api_secret'] ?? null);
+        $this->assignSecret($settings, 'namesilo_api_key', $data['namesilo_api_key'] ?? null);
         $this->assignSecret(
             $settings,
             'cloudflare_api_token',

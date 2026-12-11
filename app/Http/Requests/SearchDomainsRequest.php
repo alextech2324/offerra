@@ -18,6 +18,7 @@ class SearchDomainsRequest extends FormRequest
     {
         return [
             'query' => ['required', 'string', 'min:2', 'max:120'],
+            'registrar' => ['nullable', 'string', 'in:dynadot,namesilo'],
         ];
     }
 }

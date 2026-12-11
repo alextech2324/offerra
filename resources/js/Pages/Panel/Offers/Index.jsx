@@ -16,7 +16,7 @@ const OFFER_TABLE_COLUMNS = [
     { id: 'template', label: 'Template' },
     { id: 'panel', label: 'Server' },
     { id: 'cloudflare', label: 'Cloudflare' },
-    { id: 'dynadot', label: 'Dynadot' },
+    { id: 'dynadot', label: 'Реєстратор' },
     { id: 'cwv', label: 'CWV' },
     { id: 'created', label: 'Created' },
     { id: 'deployed', label: 'Deployed' },
@@ -2433,7 +2433,7 @@ export default function OffersIndex({
                             {colVisible('template') && <th>Template</th>}
                             {colVisible('panel') && <th>Server</th>}
                             {colVisible('cloudflare') && <th>Cloudflare</th>}
-                            {colVisible('dynadot') && <th>Dynadot</th>}
+                            {colVisible('dynadot') && <th>Реєстратор</th>}
                             {colVisible('cwv') && (
                                 <th
                                     className="col-cwv"

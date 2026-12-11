@@ -3,26 +3,29 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\PurchaseDomainRequest;
-use App\Services\DynadotClient;
+use App\Services\DomainRegistrarGateway;
+use App\Support\DomainRegistrar;
 use Illuminate\Http\JsonResponse;
 
 class DomainPurchaseController extends Controller
 {
-    public function store(PurchaseDomainRequest $request, DynadotClient $dynadot): JsonResponse
+    public function store(PurchaseDomainRequest $request, DomainRegistrarGateway $registrars): JsonResponse
     {
         $settings = $request->user()->settings;
+        $registrar = DomainRegistrar::normalize($request->string('registrar')->toString());
 
-        if (! $settings || ! filled($settings->dynadot_api_key)) {
+        if (! $settings || ! DomainRegistrar::settingsHaveKey($settings, $registrar)) {
             return response()->json([
                 'ok' => false,
-                'message' => 'Збережіть Dynadot API key у налаштуваннях.',
+                'message' => DomainRegistrar::missingKeyMessage($registrar),
             ], 422);
         }
 
         try {
+            DomainRegistrar::assertReadyToBuy($settings, $registrar);
             $domain = trim($request->string('domain')->toString());
             $years = null;
-            $result = $dynadot->register($settings, $domain, $years);
+            $result = $registrars->register($settings, $domain, $registrar, $years);
 
             if (! $result['ok']) {
                 return response()->json([

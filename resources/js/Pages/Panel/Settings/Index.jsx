@@ -16,6 +16,8 @@ function formFromSettings(settings, userId = null) {
         dynadot_api_secret: '',
         dynadot_contact_id: settings.dynadot_contact_id ?? '',
         dynadot_account_name: settings.dynadot_account_name ?? '',
+        namesilo_api_key: '',
+        namesilo_account_name: settings.namesilo_account_name ?? '',
         cloudflare_api_token: '',
         cloudflare_account_id: settings.cloudflare_account_id ?? '',
         cloudflare_default_proxied: settings.cloudflare_default_proxied ?? true,
@@ -32,6 +34,9 @@ export default function SettingsIndex({ settings, settingsUser, users = [] }) {
     const [dynadotBalance, setDynadotBalance] = useState(null);
     const [dynadotBalanceLoading, setDynadotBalanceLoading] = useState(false);
     const [dynadotBalanceError, setDynadotBalanceError] = useState('');
+    const [namesiloBalance, setNamesiloBalance] = useState(null);
+    const [namesiloBalanceLoading, setNamesiloBalanceLoading] = useState(false);
+    const [namesiloBalanceError, setNamesiloBalanceError] = useState('');
     const [uploadingGscVerification, setUploadingGscVerification] = useState(false);
     const gscVerificationInputRef = useRef(null);
 
@@ -108,11 +113,40 @@ export default function SettingsIndex({ settings, settingsUser, users = [] }) {
         }
     };
 
+    const loadNameSiloBalance = async () => {
+        if (!settings.has_namesilo_api_key) {
+            return;
+        }
+
+        setNamesiloBalanceLoading(true);
+        setNamesiloBalanceError('');
+
+        try {
+            const { data: result } = await axios.get(route('domains.balance'), {
+                params: { user_id: settingsUser.id, registrar: 'namesilo' },
+            });
+            if (!result.ok) {
+                setNamesiloBalanceError(result.message ?? 'Не вдалося отримати баланс');
+                return;
+            }
+            setNamesiloBalance(result.balance ?? null);
+        } catch (error) {
+            setNamesiloBalanceError(
+                error.response?.data?.message ?? 'Не вдалося отримати баланс NameSilo',
+            );
+        } finally {
+            setNamesiloBalanceLoading(false);
+        }
+    };
+
     useEffect(() => {
         if (settings.has_dynadot_api_key) {
             loadDynadotBalance();
         }
-    }, [settingsUser.id, settings.has_dynadot_api_key]);
+        if (settings.has_namesilo_api_key) {
+            loadNameSiloBalance();
+        }
+    }, [settingsUser.id, settings.has_dynadot_api_key, settings.has_namesilo_api_key]);
 
     const pickGscVerificationFile = () => {
         gscVerificationInputRef.current?.click();
@@ -342,6 +376,64 @@ export default function SettingsIndex({ settings, settingsUser, users = [] }) {
                     )}
                     {dynadotBalanceError && (
                         <p className="field-hint" style={{ color: '#f87171' }}>{dynadotBalanceError}</p>
+                    )}
+                </section>
+
+                <section className="card">
+                    <h3>NameSilo (домени)</h3>
+                    <p className="card-desc">
+                        Другий реєстратор. При покупці у візарді обираєш Dynadot або NameSilo.
+                        API key: Account Manager → API Manager. Whitelist IP панелі{' '}
+                        <code>38.180.121.50</code>. Discount Program потребує ≥ $50 Account Funds.
+                    </p>
+                    <div className="field">
+                        <label htmlFor="namesilo-account-name">Назва акаунта</label>
+                        <input
+                            type="text"
+                            id="namesilo-account-name"
+                            value={data.namesilo_account_name}
+                            onChange={(e) => setData('namesilo_account_name', e.target.value)}
+                            placeholder="lincoln"
+                        />
+                        <p className="field-hint">
+                            Коротка мітка для таблиці оферів (фіксується при створенні офера).
+                        </p>
+                    </div>
+                    <div className="field">
+                        <label htmlFor="namesilo-api-key">API key</label>
+                        <SecretInput
+                            id="namesilo-api-key"
+                            value={data.namesilo_api_key}
+                            onChange={(e) => setData('namesilo_api_key', e.target.value)}
+                            placeholder={settings.has_namesilo_api_key ? 'збережено — введи новий, щоб замінити' : 'NameSilo API key'}
+                        />
+                    </div>
+                    {settings.has_namesilo_api_key && (
+                        <div className="domain-balance-row" style={{ marginTop: '0.75rem' }}>
+                            <span className={`domain-balance${namesiloBalance?.low_balance ? ' is-low' : ''}`}>
+                                {namesiloBalanceLoading
+                                    ? 'Баланс NameSilo…'
+                                    : namesiloBalance?.balances?.length
+                                        ? `Баланс: ${namesiloBalance.balances.map((item) => `${item.amount} ${item.currency}`).join(', ')}`
+                                        : 'Баланс: —'}
+                            </span>
+                            <button
+                                type="button"
+                                className="btn btn-ghost btn-sm"
+                                disabled={namesiloBalanceLoading}
+                                onClick={loadNameSiloBalance}
+                            >
+                                Оновити
+                            </button>
+                        </div>
+                    )}
+                    {namesiloBalance?.low_balance && (
+                        <p className="field-hint field-hint--warn">
+                            Баланс низький — поповніть NameSilo Account Funds (для Discount Program тримай ≥ $50).
+                        </p>
+                    )}
+                    {namesiloBalanceError && (
+                        <p className="field-hint" style={{ color: '#f87171' }}>{namesiloBalanceError}</p>
                     )}
                 </section>
 

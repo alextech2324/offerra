@@ -74,6 +74,7 @@ class StoreOfferRequest extends FormRequest
             'infra_cloudflare_www_redirect' => ['boolean'],
             'infra_cloudflare_challenge' => ['boolean'],
             'infra_edge' => ['nullable', 'string', 'max:32', 'regex:/^(cloudflare|proxy|proxy:auto|proxy:\\d+)$/'],
+            'registrar' => ['nullable', 'string', 'in:dynadot,namesilo'],
             'download_zip' => ['boolean'],
         ];
     }

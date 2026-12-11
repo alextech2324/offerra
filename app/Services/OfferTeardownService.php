@@ -9,6 +9,7 @@ use App\Models\Offer;
 use App\Models\OriginServer;
 use App\Models\User;
 use App\Models\UserSetting;
+use App\Support\DomainRegistrar;
 use App\Support\OriginSsh;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
@@ -23,6 +24,7 @@ class OfferTeardownService
         private readonly OriginHostService $origin,
         private readonly OriginPool $pool,
         private readonly DynadotClient $dynadot,
+        private readonly DomainRegistrarGateway $registrars,
         private readonly string $offersPath,
     ) {}
 
@@ -534,13 +536,13 @@ class OfferTeardownService
             ];
         }
 
-        $settings = $this->dynadotSettingsFor($offer);
+        $settings = $this->registrarSettingsFor($offer);
         if (! $settings) {
             return ['status' => 'kept_no_key', 'detail' => ''];
         }
 
         try {
-            $this->dynadot->parkNameservers($settings, $offer->domain);
+            $this->registrars->parkNameservers($settings, $offer->domain, $offer);
         } catch (\Throwable $e) {
             if (DynadotClient::isUnmanageableDomainError($e->getMessage())) {
                 return [
@@ -566,27 +568,29 @@ class OfferTeardownService
             throw $e;
         }
 
+        $ns = DomainRegistrar::normalize($offer->registrar ?? null) === DomainRegistrar::NAMESILO
+            ? NameSiloClient::PARKING_NAMESERVERS
+            : DynadotClient::PARKING_NAMESERVERS;
+
         return [
             'status' => 'parked',
-            'detail' => implode(',', DynadotClient::PARKING_NAMESERVERS),
+            'detail' => implode(',', $ns),
         ];
     }
 
-    private function dynadotSettingsFor(Offer $offer): ?UserSetting
+    private function registrarSettingsFor(Offer $offer): ?UserSetting
     {
         $owner = $offer->user?->settings;
         if ($owner) {
-            if (filled($offer->dynadot_api_key)) {
-                $owner->dynadot_api_key = $offer->dynadot_api_key;
-            }
-            if (filled($owner->dynadot_api_key)) {
-                return $owner;
+            $merged = $this->registrars->settingsForOffer($offer, $owner);
+            if ($merged && $this->registrars->hasKeyForOffer($offer, $merged)) {
+                return $merged;
             }
         }
 
         $admin = $this->adminSettings();
 
-        return ($admin && filled($admin->dynadot_api_key)) ? $admin : null;
+        return ($admin && $this->registrars->hasKeyForOffer($offer, $admin)) ? $admin : null;
     }
 
     /**

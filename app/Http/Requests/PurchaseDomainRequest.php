@@ -18,6 +18,7 @@ class PurchaseDomainRequest extends FormRequest
     {
         return [
             'domain' => ['required', 'string', 'min:4', 'max:120'],
+            'registrar' => ['nullable', 'string', 'in:dynadot,namesilo'],
         ];
     }
 }
